@@ -18,10 +18,18 @@ describe('public marketing route boundary', () => {
     const urls = entries.map(entry => entry.url);
     expect(new Set(urls).size).toBe(urls.length);
     expect(urls).toEqual(expect.arrayContaining([
+      'https://www.redlined1.com/',
       'https://www.redlined1.com/mobile-mechanic-software',
       'https://www.redlined1.com/digital-vehicle-inspection-software',
       'https://www.redlined1.com/shop-audit',
+      'https://www.redlined1.com/shop-owner-demo',
+      'https://www.redlined1.com/contact-sales',
+      'https://www.redlined1.com/help',
+      'https://www.redlined1.com/privacy',
+      'https://www.redlined1.com/terms',
+      'https://www.redlined1.com/refund-policy',
     ]));
+    expect(urls.some(url => /\/(login|signup|forgot-password|reset-password|admin|api|auth|billing|portal)(\/|$)/.test(url))).toBe(false);
     expect(entries.every(entry => !entry.lastModified)).toBe(true);
   });
 });

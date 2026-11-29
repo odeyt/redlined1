@@ -4,6 +4,8 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Terms of Service — RedlineD1',
   description: 'Terms and conditions for using the RedlineD1 platform.',
+  alternates: { canonical: 'https://www.redlined1.com/terms' },
+  robots: { index: true, follow: true },
 };
 
 export default function TermsPage() {

@@ -29,12 +29,14 @@ import { colors } from '@/components/marketing/theme';
 import { MarketingStructuredData } from '@/components/marketing/MarketingStructuredData';
 
 /**
- * /landing-preview - isolated preview route built from
- * docs/design/aura/LANDING_PAGE_MASTER_SPEC.md. Does NOT replace the live
- * homepage (app/portal/page.tsx) or the app root (app/page.tsx). noindex/
- * nofollow via app/landing-preview/layout.tsx metadata export. Section
- * order matches the master spec's Part 3 narrative: Problem -> Evidence ->
- * Solution -> Business Impact -> Trust -> Trial.
+ * /landing-preview is the signed-out homepage. proxy.ts rewrites "/" to this
+ * route, so the layout metadata (index, follow, canonical
+ * https://www.redlined1.com) is the public homepage metadata. Do not noindex
+ * this layout — that would noindex the homepage. The /landing-preview URL
+ * itself stays out of the sitemap; it is the same document.
+ *
+ * Section order matches the master spec's Part 3 narrative: Problem ->
+ * Evidence -> Solution -> Business Impact -> Trust -> Trial.
  */
 export default function LandingPreviewPage() {
   return (
