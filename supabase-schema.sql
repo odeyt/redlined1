@@ -99,7 +99,7 @@ create table if not exists invoices (
   lines jsonb default '[]',
   discount numeric default 0,
   shop_supplies numeric default 0,
-  tax_rate numeric default 0.0825,
+  tax_rate numeric default 0,
   created_at timestamptz default now()
 );
 
