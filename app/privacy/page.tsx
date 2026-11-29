@@ -4,6 +4,8 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Privacy Policy — RedlineD1',
   description: 'How RedlineD1 collects, uses, and protects your data.',
+  alternates: { canonical: 'https://www.redlined1.com/privacy' },
+  robots: { index: true, follow: true },
 };
 
 export default function PrivacyPage() {

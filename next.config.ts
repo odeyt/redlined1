@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { NOINDEX_FOLLOW_PATHS } from './lib/seo/publicPages';
 
 const nextConfig: NextConfig = {
   images: {
@@ -38,6 +39,12 @@ const nextConfig: NextConfig = {
           { key: 'Pragma', value: 'no-cache' },
         ],
       },
+      // Same paths as the noindex layouts. The header is what curl -I shows;
+      // the meta tag is in the HTML. Both say noindex, follow.
+      ...NOINDEX_FOLLOW_PATHS.map(source => ({
+        source,
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, follow' }],
+      })),
     ];
   },
 };
