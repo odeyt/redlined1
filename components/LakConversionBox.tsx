@@ -46,7 +46,7 @@ export function LakConversionBox({ currency, rate, onRateChange, total }: {
           value={rate || ''}
           onChange={e => onRateChange(Number(e.target.value))}
           placeholder={lakRatePlaceholder(currency)}
-          style={{ width: 90, padding: '3px 7px', borderRadius: 5, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 600 }}
+          style={{ width: 110, padding: '3px 7px', borderRadius: 5, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 600 }}
         />
         <span style={{ fontSize: 11, color: 'var(--muted)' }}>LAK</span>
       </div>
