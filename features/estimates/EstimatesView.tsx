@@ -36,6 +36,8 @@ import { usePlan } from '@/lib/usePlan';
 import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
 import { translateLineTexts } from '@/lib/ai/translateLine';
 import { needsWatermark } from '@/lib/planGate';
+import { LakConversionBox, useLakRates } from '@/components/LakConversionBox';
+import { formatLak, lakEquivalent, showsLakConversion } from '@/lib/lakConversion';
 
 const fmt = (d: string) => d ? new Date(d).toLocaleDateString() : '—';
 
@@ -101,33 +103,6 @@ const EMPTY_FORM = {
   currency: 'USD',
 };
 
-function LakConversionBox({ lakRate, updateLakRate, totalThb }: { lakRate: number; updateLakRate: (v: number) => void; totalThb: number }) {
-  return (
-    <div style={{ marginTop: 10, padding: '10px 12px', background: 'rgba(255,193,7,0.08)', border: '1px solid rgba(255,193,7,0.25)', borderRadius: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-        <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>LAK Rate (1 THB =)</span>
-        <input
-          type="number"
-          min={0}
-          value={lakRate || ''}
-          onChange={e => updateLakRate(Number(e.target.value))}
-          placeholder="e.g. 410"
-          style={{ width: 90, padding: '3px 7px', borderRadius: 5, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 600 }}
-        />
-        <span style={{ fontSize: 11, color: 'var(--muted)' }}>LAK</span>
-      </div>
-      {lakRate > 0 && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <span style={{ fontSize: 12, color: '#ffc107', fontWeight: 600 }}>≈ LAK Equivalent</span>
-          <span style={{ fontSize: 16, fontWeight: 800, color: '#ffc107' }}>
-            {new Intl.NumberFormat('lo-LA').format(Math.round(totalThb * lakRate))} LAK
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function EstimatesView() {
   // AI pilot (D1 shops only; the server checks too). Off → the 🌐 button works exactly as before.
   const aiTranslation = useFeatureFlag('ai_translation');
@@ -177,16 +152,10 @@ export function EstimatesView() {
   const [fullCustomers, setFullCustomers] = useState<{ id: string; name: string; email: string }[]>([]);
   const [emailModal, setEmailModal] = useState<{ estimate: EstimateFull; email: string; originalEmail: string; customerId: string; saveEmail: boolean; sending: boolean; channel: 'email' | 'sms' | 'whatsapp' | 'line' | 'telegram' } | null>(null);
   const [channelsEnabled, setChannelsEnabled] = useState<MessagingChannelsEnabled | null>(null);
-  const [lakRate, setLakRate] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    return Number(localStorage.getItem('d1_lak_thb_rate') ?? 0) || 0;
-  });
+  // One LAK rate per currency (d1_lak_thb_rate, d1_lak_usd_rate, …), per browser.
+  const { rateFor: lakRateFor, updateRate: updateLakRate } = useLakRates();
   const D1_SHOP_IDS = new Set(['38d55fae-741b-4bac-b520-f96eed65bf38', '90b72748-bf01-4456-999f-f4ba48091606']);
   const isD1Shop = D1_SHOP_IDS.has(getShopId());
-  function updateLakRate(v: number) {
-    setLakRate(v);
-    if (typeof window !== 'undefined') localStorage.setItem('d1_lak_thb_rate', String(v));
-  }
 
   useEffect(() => {
     load();
@@ -1302,9 +1271,9 @@ export function EstimatesView() {
                               <span>Total ({cur})</span>
                               <span style={{ color: 'var(--accent)' }}>{formatMoney(grandTotal, cur)}</span>
                             </div>
-                            {/* LAK conversion — D1 shops only, THB currency only */}
-                            {isD1Shop && cur === 'THB' && isMain && (
-                              <LakConversionBox lakRate={lakRate} updateLakRate={updateLakRate} totalThb={grandTotal} />
+                            {/* LAK conversion — D1 shops only, any non-LAK main currency */}
+                            {isD1Shop && showsLakConversion(cur) && isMain && (
+                              <LakConversionBox currency={cur} rate={lakRateFor(cur)} onRateChange={v => updateLakRate(cur, v)} total={grandTotal} />
                             )}
                           </div>
                         );
@@ -1325,8 +1294,8 @@ export function EstimatesView() {
                               <span>Total ({cur})</span>
                               <span style={{ color: 'var(--accent)' }}>{formatMoney(grand, cur)}</span>
                             </div>
-                            {isD1Shop && cur === 'THB' && (
-                              <LakConversionBox lakRate={lakRate} updateLakRate={updateLakRate} totalThb={grand} />
+                            {isD1Shop && showsLakConversion(cur) && (
+                              <LakConversionBox currency={cur} rate={lakRateFor(cur)} onRateChange={v => updateLakRate(cur, v)} total={grand} />
                             )}
                           </div>
                         );
@@ -1503,10 +1472,10 @@ export function EstimatesView() {
                             <span>{t('Total', 'ລວມທັງໝົດ')} ({cur})</span>
                             <span style={{ color: '#cc0000' }}>{formatMoney(grandTotal, cur)}</span>
                           </div>
-                          {isD1Shop && cur === 'THB' && isMain && lakRate > 0 && (
+                          {isD1Shop && showsLakConversion(cur) && isMain && lakRateFor(cur) > 0 && (
                             <div style={{ marginTop: 8, padding: '8px 12px', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                              <span style={{ fontSize: 12, color: '#92400e', fontWeight: 600 }}>≈ LAK (1 THB = {lakRate} LAK)</span>
-                              <span style={{ fontSize: 16, fontWeight: 800, color: '#b45309' }}>{new Intl.NumberFormat('lo-LA').format(Math.round(grandTotal * lakRate))} LAK</span>
+                              <span style={{ fontSize: 12, color: '#92400e', fontWeight: 600 }}>≈ LAK (1 {cur} = {lakRateFor(cur)} LAK)</span>
+                              <span data-testid="lak-print-equivalent" style={{ fontSize: 16, fontWeight: 800, color: '#b45309' }}>{formatLak(lakEquivalent(grandTotal, lakRateFor(cur)) ?? 0)}</span>
                             </div>
                           )}
                         </div>
@@ -1530,10 +1499,10 @@ export function EstimatesView() {
                             <span>{t('Total', 'ລວມທັງໝົດ')} ({cur})</span>
                             <span style={{ color: '#cc0000' }}>{formatMoney(grand, cur)}</span>
                           </div>
-                          {isD1Shop && cur === 'THB' && lakRate > 0 && (
+                          {isD1Shop && showsLakConversion(cur) && lakRateFor(cur) > 0 && (
                             <div style={{ marginTop: 8, padding: '8px 12px', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                              <span style={{ fontSize: 12, color: '#92400e', fontWeight: 600 }}>≈ LAK (1 THB = {lakRate} LAK)</span>
-                              <span style={{ fontSize: 16, fontWeight: 800, color: '#b45309' }}>{new Intl.NumberFormat('lo-LA').format(Math.round(grand * lakRate))} LAK</span>
+                              <span style={{ fontSize: 12, color: '#92400e', fontWeight: 600 }}>≈ LAK (1 {cur} = {lakRateFor(cur)} LAK)</span>
+                              <span data-testid="lak-print-equivalent" style={{ fontSize: 16, fontWeight: 800, color: '#b45309' }}>{formatLak(lakEquivalent(grand, lakRateFor(cur)) ?? 0)}</span>
                             </div>
                           )}
                         </div>

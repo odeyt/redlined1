@@ -39,6 +39,8 @@ import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
 import { translateLineTexts } from '@/lib/ai/translateLine';
 import { needsWatermark } from '@/lib/planGate';
 import { FilterPills } from '@/components/FilterPills';
+import { LakConversionBox, useLakRates } from '@/components/LakConversionBox';
+import { formatLak, lakEquivalent, showsLakConversion } from '@/lib/lakConversion';
 const fmt = (d: string) => d ? new Date(d).toLocaleDateString() : '—';
 
 // For free text written into the raw-HTML print window.
@@ -158,16 +160,10 @@ export function InvoicesView() {
     ref: string;
     saving: boolean;
   } | null>(null);
-  const [lakRate, setLakRate] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    return Number(localStorage.getItem('d1_lak_thb_rate') ?? 0) || 0;
-  });
+  // One LAK rate per currency (d1_lak_thb_rate, d1_lak_usd_rate, …), per browser.
+  const { rateFor: lakRateFor, updateRate: updateLakRate } = useLakRates();
   const D1_SHOP_IDS = new Set(['38d55fae-741b-4bac-b520-f96eed65bf38', '90b72748-bf01-4456-999f-f4ba48091606']);
   const isD1Shop = D1_SHOP_IDS.has(getShopId());
-  function updateLakRate(v: number) {
-    setLakRate(v);
-    if (typeof window !== 'undefined') localStorage.setItem('d1_lak_thb_rate', String(v));
-  }
 
   useEffect(() => {
     load();
@@ -425,7 +421,7 @@ export function InvoicesView() {
             return `
               ${printTax > 0 ? `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #eee;font-size:13px;color:#444"><span>Tax / VAT (${taxPct}%)</span><span>+${formatMoney(printTax, displayCur)}</span></div>` : ''}
               <div style="display:flex;justify-content:space-between;padding:10px 0 4px;font-weight:800;font-size:18px;border-top:2px solid #cc0000;margin-top:4px"><span>Total (${displayCur})</span><span style="color:#cc0000">${formatMoney(displayAmt, displayCur)}</span></div>
-              ${isD1Shop && displayCur === 'THB' && lakRate > 0 ? `<div style="margin-top:8px;padding:8px 12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:12px;color:#92400e;font-weight:600">≈ LAK Equivalent (1 THB = ${lakRate} LAK)</span><span style="font-size:16px;font-weight:800;color:#b45309">${new Intl.NumberFormat('lo-LA').format(Math.round(displayAmt * lakRate))} LAK</span></div>` : ''}
+              ${isD1Shop && showsLakConversion(displayCur) && lakRateFor(displayCur) > 0 ? `<div style="margin-top:8px;padding:8px 12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:12px;color:#92400e;font-weight:600">≈ LAK Equivalent (1 ${displayCur} = ${lakRateFor(displayCur)} LAK)</span><span style="font-size:16px;font-weight:800;color:#b45309">${formatLak(lakEquivalent(displayAmt, lakRateFor(displayCur)) ?? 0)}</span></div>` : ''}
             `;
           })()}
           ${Object.keys(payByCurPrint).length > 0 ? `
@@ -1996,30 +1992,9 @@ export function InvoicesView() {
                           <span>Total ({displayCur})</span>
                           <span style={{ color: 'var(--accent)' }}>{formatMoney(displayAmt, displayCur)}</span>
                         </div>
-                        {/* LAK conversion — D1 shops only, THB invoices only */}
-                        {isD1Shop && displayCur === 'THB' && (
-                          <div style={{ marginTop: 10, padding: '10px 12px', background: 'rgba(255,193,7,0.08)', border: '1px solid rgba(255,193,7,0.25)', borderRadius: 8 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                              <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>LAK Rate (1 THB =)</span>
-                              <input
-                                type="number"
-                                min={0}
-                                value={lakRate || ''}
-                                onChange={e => updateLakRate(Number(e.target.value))}
-                                placeholder="e.g. 410"
-                                style={{ width: 90, padding: '3px 7px', borderRadius: 5, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 600 }}
-                              />
-                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>LAK</span>
-                            </div>
-                            {lakRate > 0 && (
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                                <span style={{ fontSize: 12, color: '#ffc107', fontWeight: 600 }}>≈ LAK Equivalent</span>
-                                <span style={{ fontSize: 16, fontWeight: 800, color: '#ffc107' }}>
-                                  {new Intl.NumberFormat('lo-LA').format(Math.round(displayAmt * lakRate))} LAK
-                                </span>
-                              </div>
-                            )}
-                          </div>
+                        {/* LAK conversion — D1 shops only, any non-LAK currency */}
+                        {isD1Shop && showsLakConversion(displayCur) && (
+                          <LakConversionBox currency={displayCur} rate={lakRateFor(displayCur)} onRateChange={v => updateLakRate(displayCur, v)} total={displayAmt} />
                         )}
                       </>
                     );
