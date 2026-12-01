@@ -22,10 +22,21 @@ jest.mock('@/lib/supabase', () => ({
   supabase: { from: (...a: unknown[]) => mockSupabaseFrom(...a) },
 }));
 
+// autoCreateQuotationForVehicle reaches createPartsEstimate through a
+// dynamic import (to break the module cycle); mock it at the registry.
+const mockCreatePartsEstimate = jest.fn();
+jest.mock('../partsEstimateService', () => ({
+  createPartsEstimate: (...a: unknown[]) => mockCreatePartsEstimate(...a),
+}));
+
 import {
+  autoCreateQuotationForVehicle,
   buildLaosInquiryPayload,
+  isLaosSyncReady,
   isLaosSyncShop,
+  shouldFireLaosSync,
   syncPartsEstimateToLaos,
+  AUTO_QUOTATION_NOTE,
   LAOS_INQUIRY_ENDPOINT,
 } from '../laosInquirySync';
 import { D1_MERGED_SHOP_ID } from '@/lib/whatsapp/config';
@@ -172,5 +183,95 @@ describe('syncPartsEstimateToLaos', () => {
   it('never throws when the network fails', async () => {
     fetchMock.mockRejectedValue(new Error('offline'));
     await expect(syncPartsEstimateToLaos(estimate())).resolves.toBeUndefined();
+  });
+
+  it('does not post when the quotation has a vehicle but no parts yet', async () => {
+    await syncPartsEstimateToLaos(estimate({ lineItems: [], partName: '', partNumber: '' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('isLaosSyncReady / shouldFireLaosSync', () => {
+  it('ready needs both a vehicle and at least one part line', () => {
+    expect(isLaosSyncReady(estimate())).toBe(true);
+    expect(isLaosSyncReady(estimate({ vehicle: '' }))).toBe(false);
+    expect(isLaosSyncReady(estimate({ lineItems: [] }))).toBe(false);
+  });
+
+  it('fires when a vehicle is added to a quotation that already has parts', () => {
+    expect(shouldFireLaosSync({ vehicle: '', lineCount: 2 }, estimate())).toBe(true);
+  });
+
+  it('fires when the first part lands on a quotation that already has a vehicle', () => {
+    expect(shouldFireLaosSync({ vehicle: 'Toyota Camry #1234', lineCount: 0 }, estimate())).toBe(true);
+  });
+
+  it('fires on a create (no before state) that is already ready', () => {
+    expect(shouldFireLaosSync(null, estimate())).toBe(true);
+  });
+
+  it('does not fire again for edits to an already-ready quotation', () => {
+    expect(shouldFireLaosSync({ vehicle: 'Toyota Camry #1234', lineCount: 1 }, estimate())).toBe(false);
+  });
+
+  it('does not fire when the result is still not ready', () => {
+    expect(shouldFireLaosSync({ vehicle: '', lineCount: 0 }, estimate({ lineItems: [] }))).toBe(false);
+    expect(shouldFireLaosSync(null, estimate({ vehicle: '' }))).toBe(false);
+  });
+});
+
+describe('autoCreateQuotationForVehicle', () => {
+  beforeEach(() => {
+    mockCreatePartsEstimate.mockResolvedValue({});
+    // Default: no existing quotations, customer resolves to "Toun".
+    mockSupabaseFrom.mockImplementation((table: string) => {
+      if (table === 'customers') return chain([{ name: 'Toun' }]);
+      return chain([]);
+    });
+  });
+
+  it('creates an empty draft quotation carrying the vehicle and customer name', async () => {
+    await autoCreateQuotationForVehicle({ label: 'Toyota Camry #1234', customerId: 'cust-1' });
+    expect(mockCreatePartsEstimate).toHaveBeenCalledTimes(1);
+    const arg = mockCreatePartsEstimate.mock.calls[0][0] as Record<string, unknown>;
+    expect(arg.vehicle).toBe('Toyota Camry #1234');
+    expect(arg.customerName).toBe('Toun');
+    expect(arg.lineItems).toEqual([]);
+    expect(arg.status).toBe('Draft');
+    expect(String(arg.notes)).toContain(AUTO_QUOTATION_NOTE);
+  });
+
+  it('does nothing when the flag is off', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/feature-flags') {
+        return { ok: true, json: async () => ({ flags: { laos_inquiry_sync: false } }) };
+      }
+      return { ok: true, json: async () => ({ ok: true }) };
+    });
+    await autoCreateQuotationForVehicle({ label: 'Toyota Camry #1234', customerId: 'cust-1' });
+    expect(mockCreatePartsEstimate).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a shop outside the D1 allowlist', async () => {
+    mockGetShopId.mockReturnValue('some-other-shop');
+    await autoCreateQuotationForVehicle({ label: 'Toyota Camry #1234', customerId: 'cust-1' });
+    expect(mockCreatePartsEstimate).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when an auto-created quotation is already open for the vehicle', async () => {
+    mockSupabaseFrom.mockImplementation((table: string) => {
+      if (table === 'parts_estimates') return chain([{ id: 'est-9', notes: AUTO_QUOTATION_NOTE }]);
+      if (table === 'customers') return chain([{ name: 'Toun' }]);
+      return chain([]);
+    });
+    await autoCreateQuotationForVehicle({ label: 'Toyota Camry #1234', customerId: 'cust-1' });
+    expect(mockCreatePartsEstimate).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a blank vehicle label, and never throws', async () => {
+    await expect(autoCreateQuotationForVehicle({ label: '  ', customerId: 'cust-1' })).resolves.toBeUndefined();
+    expect(mockCreatePartsEstimate).not.toHaveBeenCalled();
+    mockCreatePartsEstimate.mockRejectedValue(new Error('db down'));
+    await expect(autoCreateQuotationForVehicle({ label: 'Toyota Camry #1234', customerId: 'cust-1' })).resolves.toBeUndefined();
   });
 });

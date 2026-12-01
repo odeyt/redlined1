@@ -172,6 +172,18 @@ export async function saveVehicle(
     });
   } catch { /* sapelee integration must never affect production */ }
 
+  // Laos Auto Parts flow (D1 Imports only, flag-gated — see
+  // services/laosInquirySync): a vehicle added here gets its draft parts
+  // quotation automatically, and the Laos inquiry fires once parts are
+  // saved on it. Fire-and-forget, never throws.
+  try {
+    const { autoCreateQuotationForVehicle } = await import('./laosInquirySync');
+    void autoCreateQuotationForVehicle({
+      label: (data.label as string | null) ?? vehicle.label,
+      customerId: vehicle.customerId || '',
+    });
+  } catch { /* Laos sync must never affect production */ }
+
   await recordAudit({
     action: AUDIT.vehicleCreated,
     entityType: 'vehicle',
