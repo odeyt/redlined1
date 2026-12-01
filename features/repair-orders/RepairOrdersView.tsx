@@ -36,6 +36,14 @@ import { fetchEntityImages, uploadEntityImage, deleteEntityImage, saveEntityImag
 import { RepairCaseWizard } from '@/components/RepairCaseWizard';
 import type { RepairCase } from '@/services/repairCaseService';
 import { completionDate, closedDateForStatusChange } from '@/lib/repairOrders/completionStamp';
+import { getShopId } from '@/lib/shopStore';
+import { LakTotalBox, lakRatesLabel, useLakRates } from '@/components/LakConversionBox';
+import { combinedLakTotal, formatLak, lakRateCurrencies, needsLakTotal, type LakGroup } from '@/lib/lakConversion';
+
+/** A repair order is single-currency: its whole total, for the D1 "Total in LAK". */
+function roLakGroups(ro: RepairOrder): LakGroup[] {
+  return [{ currency: ro.currency, total: calcROTotal(ro) }];
+}
 
 const fmt = (d: string) => d ? new Date(d).toLocaleDateString() : '—';
 
@@ -380,6 +388,14 @@ export function RepairOrdersView() {
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<RepairOrder | null>(null);
+  // D1 shops: every repair order also shows its total in LAK. One LAK rate per
+  // currency (d1_lak_<code>_rate), per browser; with none saved, today's market rate.
+  const D1_SHOP_IDS = new Set(['38d55fae-741b-4bac-b520-f96eed65bf38', '90b72748-bf01-4456-999f-f4ba48091606']);
+  const isD1Shop = D1_SHOP_IDS.has(getShopId());
+  const lakDailyCurrencies = isD1Shop && selected && !isTech ? lakRateCurrencies(roLakGroups(selected)) : [];
+  const {
+    rateFor: lakRateFor, updateRate: updateLakRate, dailyRateFor: lakDailyRateFor, effectiveRateFor: lakEffectiveRateFor,
+  } = useLakRates(lakDailyCurrencies);
   // ro.status_changed / ro.pending_approval open the repair order itself.
   useAlertFocus('repair_order', orders, o => o.id, setSelected,
     id => setError(`Repair order ${id} is not in this location's list.`));
@@ -1366,6 +1382,13 @@ export function RepairOrdersView() {
                       {selected.invoiceNumber && <div style={{ fontSize: 11, color: '#4caf50', marginTop: 4 }}>→ {selected.invoiceNumber}</div>}
                     </div>
                   </div>
+                  {/* Total in LAK — D1 shops only */}
+                  {(() => {
+                    const lakGroups = roLakGroups(selected);
+                    return isD1Shop && needsLakTotal(lakGroups) && (
+                      <LakTotalBox groups={lakGroups} rateFor={lakRateFor} dailyRateFor={lakDailyRateFor} onRateChange={updateLakRate} />
+                    );
+                  })()}
                 </div>
               )}
 
@@ -1467,6 +1490,22 @@ export function RepairOrdersView() {
                     <div style={{ fontWeight: 900, fontSize: 22, color: '#cc0000' }}>{formatMoney(calcROTotal(selected), selected.currency)}</div>
                   </div>
                 </div>
+                {/* Total in LAK — D1 shops only, once the rate is known */}
+                {(() => {
+                  const lakGroups = roLakGroups(selected);
+                  if (!isD1Shop || !needsLakTotal(lakGroups)) return null;
+                  const lakTotal = combinedLakTotal(lakGroups, lakEffectiveRateFor).total;
+                  if (lakTotal === null) return null;
+                  return (
+                    <div style={{ marginTop: 12, padding: '8px 12px', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                        <span style={{ fontSize: 12, color: '#92400e', fontWeight: 700 }}>≈ Total in LAK / ລວມທັງໝົດເປັນເງິນກີບ</span>
+                        <span data-testid="lak-print-equivalent" style={{ fontSize: 16, fontWeight: 800, color: '#b45309' }}>{formatLak(lakTotal)}</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: '#92400e', marginTop: 2 }}>{lakRatesLabel(lakGroups, lakEffectiveRateFor)}</div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
