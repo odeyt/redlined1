@@ -7,15 +7,24 @@ import type { PartsEstimate } from './partsEstimateService';
 /**
  * RedlineD1 → Laos Auto Parts catalog inquiry sync.
  *
- * When a parts quotation that names a vehicle is created (or a vehicle is
- * added to an existing quotation — the hooks live in partsEstimateService),
- * a matching part-request inquiry is created in the Laos Auto Parts
- * catalog system (laosautopartscatalog.com), where it lands in the shop's
- * inquiry Sheet + admin as "New", ready to broadcast to local sellers.
+ * The flow (Odey's design, 2026-12-01):
+ *
+ * 1. A vehicle is added in RedlineD1 → a draft parts quotation is created
+ *    automatically for that vehicle and its customer
+ *    (autoCreateQuotationForVehicle, hooked from vehicleService.saveVehicle).
+ * 2. The moment a quotation holds BOTH a vehicle and at least one part
+ *    line, a matching part-request inquiry is created in the Laos Auto
+ *    Parts catalog system (laosautopartscatalog.com), where it lands in
+ *    the shop's inquiry Sheet + admin as "New", ready to broadcast to
+ *    local sellers. The hooks live in partsEstimateService (create, and
+ *    update transitions judged by shouldFireLaosSync); a quotation
+ *    created manually with vehicle + parts fires the same way.
  *
  * One inquiry per quotation (Odey's call, 2026-12-01): the part field
  * carries the quotation's part-name summary and every line is listed in
- * the notes with its part number, quantity and condition.
+ * the notes with its part number, quantity and condition. An inquiry
+ * never fires without parts — a vehicle-only inquiry gives the sellers
+ * nothing to quote.
  *
  * ## Gates — both must pass, in this order
  *
@@ -193,9 +202,36 @@ async function laosSyncFlagOn(): Promise<boolean> {
  * Create the Laos catalog inquiry for a parts quotation. Never throws;
  * safe to call fire-and-forget (`void syncPartsEstimateToLaos(est)`).
  */
+/** A quotation can raise an inquiry once it names a vehicle AND ≥1 part. */
+export function isLaosSyncReady(est: PartsEstimate): boolean {
+  return Boolean(est.vehicle && est.vehicle.trim()) && (est.lineItems?.length ?? 0) > 0;
+}
+
+/**
+ * Whether an update should fire the sync: the quotation BECOMES ready
+ * (vehicle + parts) in this update and was not ready before. That single
+ * transition rule covers both completions — a vehicle added to a
+ * quotation that already lists parts, and the first part added to the
+ * auto-created quotation a new vehicle received — and it is what keeps
+ * the sync to one inquiry per quotation: edits to an already-ready
+ * quotation never re-fire. (Removing every part and re-adding one is a
+ * fresh transition and fires again — rare, and the new inquiry is the
+ * accurate one.)
+ */
+export function shouldFireLaosSync(
+  before: { vehicle: string; lineCount: number } | null,
+  after: PartsEstimate,
+): boolean {
+  if (!isLaosSyncReady(after)) return false;
+  const wasReady = Boolean(
+    before && before.vehicle && before.vehicle.trim() && before.lineCount > 0,
+  );
+  return !wasReady;
+}
+
 export async function syncPartsEstimateToLaos(est: PartsEstimate): Promise<void> {
   try {
-    if (!est.vehicle || !est.vehicle.trim()) return;
+    if (!isLaosSyncReady(est)) return;
     if (!isLaosSyncShop(getShopId())) return;
     if (!(await laosSyncFlagOn())) return;
     const payload = buildLaosInquiryPayload(est, await enrich(est));
@@ -204,6 +240,76 @@ export async function syncPartsEstimateToLaos(est: PartsEstimate): Promise<void>
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify(payload),
+    });
+  } catch { /* fire-and-forget — see the header note on failure behaviour */ }
+}
+
+/** Notes stamp on quotations this flow creates — also the duplicate guard. */
+export const AUTO_QUOTATION_NOTE =
+  'Auto-created when this vehicle was added in RedlineD1. Add the parts here — the Laos Auto Parts inquiry fires automatically once parts are saved.';
+
+/**
+ * Step 1 of the flow: a vehicle was just added (vehicleService.saveVehicle
+ * calls this fire-and-forget), so open its draft parts quotation — vehicle
+ * and customer already on it, waiting for parts. No inquiry fires yet:
+ * the sync needs parts (isLaosSyncReady), and the quotation's first
+ * parts save fires it through the update hook in partsEstimateService.
+ *
+ * Same gates as the sync itself (D1 shop allowlist + flag), so other
+ * tenants never grow Laos quotations. One auto-quotation per vehicle:
+ * if one is already open for this vehicle label, this no-ops. Never
+ * throws — a failure here must not affect the vehicle save.
+ */
+export async function autoCreateQuotationForVehicle(vehicle: {
+  label: string;
+  customerId: string;
+}): Promise<void> {
+  try {
+    const label = (vehicle.label ?? '').trim();
+    if (!label) return;
+    if (!isLaosSyncShop(getShopId())) return;
+    if (!(await laosSyncFlagOn())) return;
+
+    const shopIds = getShopIds();
+
+    // Duplicate guard: an auto-created quotation already open for this
+    // vehicle (matched by label + the stamp in its notes).
+    const { data: existing } = await supabase
+      .from('parts_estimates')
+      .select('id, notes')
+      .eq('vehicle', label)
+      .in('shop_id', shopIds)
+      .limit(50);
+    if ((existing ?? []).some(r => String(r.notes ?? '').includes(AUTO_QUOTATION_NOTE))) return;
+
+    // The quotation stores the customer as a name; resolve it from the
+    // vehicle owner's record (the sync enriches the phone from it later).
+    let customerName = '';
+    if (vehicle.customerId) {
+      const { data: cust } = await supabase
+        .from('customers')
+        .select('name')
+        .eq('id', vehicle.customerId)
+        .in('shop_id', shopIds)
+        .limit(1);
+      customerName = String((cust ?? [])[0]?.name ?? '');
+    }
+
+    // Dynamic import: partsEstimateService imports this module (its sync
+    // hooks), so a static import back would be a cycle.
+    const { createPartsEstimate } = await import('./partsEstimateService');
+    await createPartsEstimate({
+      partName: '', partNumber: '', quantity: 1, condition: 'New',
+      lineItems: [],
+      vendorName: '', vendorPhone: '', vendorEmail: '',
+      unitCost: 0, totalCost: 0, coreCharge: 0,
+      deposit: 0, depositCurrency: 'USD',
+      status: 'Draft', quoteDate: '', validUntil: '',
+      jobCardNumber: '', repairOrderNumber: '',
+      vehicle: label,
+      customerName,
+      notes: AUTO_QUOTATION_NOTE,
+      currency: 'USD',
     });
   } catch { /* fire-and-forget — see the header note on failure behaviour */ }
 }
