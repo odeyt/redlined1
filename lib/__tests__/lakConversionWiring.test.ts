@@ -68,3 +68,27 @@ describe('InvoicesView — total in LAK', () => {
     expect(invoices).toContain("if (lakTotal === null) return '';");
   });
 });
+
+describe('RepairOrdersView — total in LAK', () => {
+  const ro = read('features/repair-orders/RepairOrdersView.tsx');
+
+  it('shows the LAK total (detail box + preview line), both behind the D1-shop check', () => {
+    expect(ro).toContain("from '@/components/LakConversionBox'");
+    expect((ro.match(/isD1Shop && needsLakTotal\(/g) ?? []).length).toBe(1);
+    expect((ro.match(/!isD1Shop \|\| !needsLakTotal\(/g) ?? []).length).toBe(1);
+    expect(ro).toContain('<LakTotalBox ');
+  });
+
+  it('converts the whole RO total in its own currency', () => {
+    expect(ro).toContain('[{ currency: ro.currency, total: calcROTotal(ro) }]');
+  });
+
+  it('looks up daily rates only on D1 shops, with an RO open, and not for technicians', () => {
+    expect(ro).toContain('isD1Shop && selected && !isTech');
+    expect(ro).toContain('useLakRates(lakDailyCurrencies)');
+  });
+
+  it('preview shows the LAK total only once the rate is known', () => {
+    expect(ro).toContain('if (lakTotal === null) return null;');
+  });
+});
