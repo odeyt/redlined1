@@ -24,7 +24,6 @@ export function TestimonialSection() {
             fontSize: 12,
             fontWeight: 700,
             letterSpacing: '0.12em',
-            textTransform: 'uppercase',
             color: '#ff6060',
             margin: '0 0 14px',
           }}
