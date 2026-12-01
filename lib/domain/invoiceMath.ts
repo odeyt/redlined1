@@ -128,3 +128,21 @@ export function getEffectiveTotal(inv: InvoiceFull): { amount: number; currency:
   return { amount: t.total, currency: inv.currency };
 }
 
+
+/**
+ * The invoice's totals per currency, for the D1 "Total in LAK" (display only).
+ * Matches what the totals panel shows: one foreign currency only → its
+ * effective total (discount, supplies and tax applied, as getEffectiveTotal);
+ * otherwise the base-currency total plus each other currency's subtotal.
+ */
+export function invoiceLakGroups(inv: InvoiceFull): { currency: string; total: number }[] {
+  const t = calculateTotals(inv);
+  const foreign = Object.entries(t.byCurrency).filter(([c, amt]) => c !== inv.currency && amt > 0);
+  if (t.subtotal === 0 && Object.keys(t.byCurrency).filter(c => c !== inv.currency).length === 1) {
+    const eff = getEffectiveTotal(inv);
+    return [{ currency: eff.currency, total: eff.amount }];
+  }
+  const groups = foreign.map(([currency, total]) => ({ currency, total }));
+  if (t.total > 0 || groups.length === 0) groups.unshift({ currency: inv.currency, total: t.total });
+  return groups;
+}

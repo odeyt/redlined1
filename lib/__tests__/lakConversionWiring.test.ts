@@ -50,17 +50,21 @@ describe('EstimatesView — total in LAK', () => {
   });
 });
 
-describe('InvoicesView', () => {
-  it('keeps every LAK conversion behind the D1-shop check (unchanged, no daily rates)', () => {
-    const gates = invoices.match(/isD1Shop && showsLakConversion\(/g) ?? [];
-    const uses = invoices.match(/showsLakConversion\(/g) ?? [];
-    expect(uses.length).toBeGreaterThan(0);
-    expect(gates.length).toBe(uses.length);
-    expect(invoices).toContain('useLakRates()');
+describe('InvoicesView — total in LAK', () => {
+  it('shows one combined LAK total (detail box + print line), both behind the D1-shop check', () => {
+    expect(invoices).not.toContain('showsLakConversion(');
+    expect(invoices).not.toContain('<LakConversionBox ');
+    expect((invoices.match(/isD1Shop && needsLakTotal\(/g) ?? []).length).toBe(1);
+    expect((invoices.match(/!isD1Shop \|\| !needsLakTotal\(/g) ?? []).length).toBe(1);
+    expect(invoices).toContain('<LakTotalBox ');
   });
 
-  it('print equivalent needs a rate and names the actual currency', () => {
-    expect(invoices).toContain('showsLakConversion(displayCur) && lakRateFor(displayCur) > 0');
-    expect(invoices).toContain('(1 ${displayCur} = ${lakRateFor(displayCur)} LAK)');
+  it('looks up daily rates only on D1 shops with an invoice open', () => {
+    expect(invoices).toContain('isD1Shop && selected');
+    expect(invoices).toContain('useLakRates(lakDailyCurrencies)');
+  });
+
+  it('print shows the LAK total only once every currency has a rate', () => {
+    expect(invoices).toContain("if (lakTotal === null) return '';");
   });
 });
