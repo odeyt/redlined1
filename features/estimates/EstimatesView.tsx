@@ -36,8 +36,8 @@ import { usePlan } from '@/lib/usePlan';
 import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
 import { translateLineTexts } from '@/lib/ai/translateLine';
 import { needsWatermark } from '@/lib/planGate';
-import { LakConversionBox, useLakRates } from '@/components/LakConversionBox';
-import { formatLak, lakEquivalent, showsLakConversion } from '@/lib/lakConversion';
+import { LakTotalBox, lakRatesLabel, useLakRates } from '@/components/LakConversionBox';
+import { combinedLakTotal, formatLak, lakRateCurrencies, needsLakTotal, type LakGroup } from '@/lib/lakConversion';
 
 const fmt = (d: string) => d ? new Date(d).toLocaleDateString() : '—';
 
@@ -103,6 +103,21 @@ const EMPTY_FORM = {
   currency: 'USD',
 };
 
+/**
+ * An estimate's grand total per billing currency — the same groups the totals
+ * panel shows (discount and tax sit on the main currency only).
+ */
+function estimateLakGroups(est: EstimateFull, mainTotal: number): LakGroup[] {
+  const perCur: Record<string, number> = {};
+  for (const l of est.lines) {
+    const cur = l.currency || est.currency;
+    perCur[cur] = (perCur[cur] || 0) + l.qty * l.rate;
+  }
+  const entries = Object.entries(perCur).filter(([, v]) => v > 0);
+  if (entries.length === 0) return [{ currency: est.currency, total: mainTotal }];
+  return entries.map(([currency, sub]) => ({ currency, total: currency === est.currency ? mainTotal : sub }));
+}
+
 export function EstimatesView() {
   // AI pilot (D1 shops only; the server checks too). Off → the 🌐 button works exactly as before.
   const aiTranslation = useFeatureFlag('ai_translation');
@@ -152,10 +167,17 @@ export function EstimatesView() {
   const [fullCustomers, setFullCustomers] = useState<{ id: string; name: string; email: string }[]>([]);
   const [emailModal, setEmailModal] = useState<{ estimate: EstimateFull; email: string; originalEmail: string; customerId: string; saveEmail: boolean; sending: boolean; channel: 'email' | 'sms' | 'whatsapp' | 'line' | 'telegram' } | null>(null);
   const [channelsEnabled, setChannelsEnabled] = useState<MessagingChannelsEnabled | null>(null);
-  // One LAK rate per currency (d1_lak_thb_rate, d1_lak_usd_rate, …), per browser.
-  const { rateFor: lakRateFor, updateRate: updateLakRate } = useLakRates();
   const D1_SHOP_IDS = new Set(['38d55fae-741b-4bac-b520-f96eed65bf38', '90b72748-bf01-4456-999f-f4ba48091606']);
   const isD1Shop = D1_SHOP_IDS.has(getShopId());
+  // D1 shops: every estimate also shows its total in LAK, whatever its currencies.
+  // One LAK rate per currency (d1_lak_thb_rate, d1_lak_usd_rate, …), per browser;
+  // with none saved, today's market rate is used.
+  const lakDailyCurrencies = isD1Shop && selected
+    ? lakRateCurrencies(estimateLakGroups(selected, 0))
+    : [];
+  const {
+    rateFor: lakRateFor, updateRate: updateLakRate, dailyRateFor: lakDailyRateFor, effectiveRateFor: lakEffectiveRateFor,
+  } = useLakRates(lakDailyCurrencies);
 
   useEffect(() => {
     load();
@@ -1271,10 +1293,6 @@ export function EstimatesView() {
                               <span>Total ({cur})</span>
                               <span style={{ color: 'var(--accent)' }}>{formatMoney(grandTotal, cur)}</span>
                             </div>
-                            {/* LAK conversion — D1 shops only, any non-LAK main currency */}
-                            {isD1Shop && showsLakConversion(cur) && isMain && (
-                              <LakConversionBox currency={cur} rate={lakRateFor(cur)} onRateChange={v => updateLakRate(cur, v)} total={grandTotal} />
-                            )}
                           </div>
                         );
                       })}
@@ -1294,10 +1312,14 @@ export function EstimatesView() {
                               <span>Total ({cur})</span>
                               <span style={{ color: 'var(--accent)' }}>{formatMoney(grand, cur)}</span>
                             </div>
-                            {isD1Shop && showsLakConversion(cur) && (
-                              <LakConversionBox currency={cur} rate={lakRateFor(cur)} onRateChange={v => updateLakRate(cur, v)} total={grand} />
-                            )}
                           </div>
+                        );
+                      })()}
+                      {/* Total in LAK — D1 shops only, every currency on the estimate */}
+                      {(() => {
+                        const lakGroups = estimateLakGroups(selected, totals?.total ?? 0);
+                        return isD1Shop && needsLakTotal(lakGroups) && (
+                          <LakTotalBox groups={lakGroups} rateFor={lakRateFor} dailyRateFor={lakDailyRateFor} onRateChange={updateLakRate} />
                         );
                       })()}
                     </div>
@@ -1472,12 +1494,6 @@ export function EstimatesView() {
                             <span>{t('Total', 'ລວມທັງໝົດ')} ({cur})</span>
                             <span style={{ color: '#cc0000' }}>{formatMoney(grandTotal, cur)}</span>
                           </div>
-                          {isD1Shop && showsLakConversion(cur) && isMain && lakRateFor(cur) > 0 && (
-                            <div style={{ marginTop: 8, padding: '8px 12px', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                              <span style={{ fontSize: 12, color: '#92400e', fontWeight: 600 }}>≈ LAK (1 {cur} = {lakRateFor(cur)} LAK)</span>
-                              <span data-testid="lak-print-equivalent" style={{ fontSize: 16, fontWeight: 800, color: '#b45309' }}>{formatLak(lakEquivalent(grandTotal, lakRateFor(cur)) ?? 0)}</span>
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -1499,12 +1515,22 @@ export function EstimatesView() {
                             <span>{t('Total', 'ລວມທັງໝົດ')} ({cur})</span>
                             <span style={{ color: '#cc0000' }}>{formatMoney(grand, cur)}</span>
                           </div>
-                          {isD1Shop && showsLakConversion(cur) && lakRateFor(cur) > 0 && (
-                            <div style={{ marginTop: 8, padding: '8px 12px', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                              <span style={{ fontSize: 12, color: '#92400e', fontWeight: 600 }}>≈ LAK (1 {cur} = {lakRateFor(cur)} LAK)</span>
-                              <span data-testid="lak-print-equivalent" style={{ fontSize: 16, fontWeight: 800, color: '#b45309' }}>{formatLak(lakEquivalent(grand, lakRateFor(cur)) ?? 0)}</span>
-                            </div>
-                          )}
+                        </div>
+                      );
+                    })()}
+                    {/* Total in LAK — D1 shops only, once every currency has a rate */}
+                    {(() => {
+                      const lakGroups = estimateLakGroups(selected, totals?.total ?? 0);
+                      if (!isD1Shop || !needsLakTotal(lakGroups)) return null;
+                      const lakTotal = combinedLakTotal(lakGroups, lakEffectiveRateFor).total;
+                      if (lakTotal === null) return null;
+                      return (
+                        <div style={{ marginTop: 8, padding: '8px 12px', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 6 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                            <span style={{ fontSize: 12, color: '#92400e', fontWeight: 700 }}>{t('≈ Total in LAK', '≈ ລວມທັງໝົດເປັນເງິນກີບ')}</span>
+                            <span data-testid="lak-print-equivalent" style={{ fontSize: 16, fontWeight: 800, color: '#b45309' }}>{formatLak(lakTotal)}</span>
+                          </div>
+                          <div style={{ fontSize: 11, color: '#92400e', marginTop: 2 }}>{lakRatesLabel(lakGroups, lakEffectiveRateFor)}</div>
                         </div>
                       );
                     })()}

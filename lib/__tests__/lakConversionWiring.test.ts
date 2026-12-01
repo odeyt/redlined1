@@ -25,31 +25,40 @@ describe.each([
 
   it('uses the shared box and per-currency rates, not its own localStorage key', () => {
     expect(src).toContain("from '@/components/LakConversionBox'");
-    expect(src).toContain('useLakRates()');
+    expect(src).toMatch(/useLakRates\(/);
     expect(src).not.toContain("'d1_lak_thb_rate'");
-  });
-
-  it('keeps every LAK conversion behind the D1-shop check', () => {
-    const gates = src.match(/isD1Shop && showsLakConversion\(/g) ?? [];
-    const uses = src.match(/showsLakConversion\(/g) ?? [];
-    expect(uses.length).toBeGreaterThan(0);
-    expect(gates.length).toBe(uses.length);
   });
 });
 
-describe('EstimatesView', () => {
-  it('converts only the main currency in the multi-currency detail and Preview', () => {
-    const main = estimates.match(/isD1Shop && showsLakConversion\(cur\) && isMain/g) ?? [];
-    expect(main.length).toBe(2); // detail box + Preview line
+describe('EstimatesView — total in LAK', () => {
+  it('shows one combined LAK total (detail box + Preview line), both behind the D1-shop check', () => {
+    expect(estimates).not.toContain('showsLakConversion(');
+    const gates = estimates.match(/isD1Shop && needsLakTotal\(/g) ?? [];
+    const preview = estimates.match(/!isD1Shop \|\| !needsLakTotal\(/g) ?? [];
+    expect(gates.length + preview.length).toBe(2);
+    expect(gates.length).toBe(1);
+    expect(estimates).toContain('<LakTotalBox ');
   });
 
-  it('Preview shows a LAK line only when a rate is set', () => {
-    const preview = estimates.match(/showsLakConversion\(cur\)(?: && isMain)? && lakRateFor\(cur\) > 0/g) ?? [];
-    expect(preview.length).toBe(2); // grouped totals + empty-lines fallback
+  it('looks up daily rates only on D1 shops with an estimate open', () => {
+    expect(estimates).toContain('isD1Shop && selected');
+    expect(estimates).toContain('useLakRates(lakDailyCurrencies)');
+  });
+
+  it('Preview shows the LAK total only once every currency has a rate', () => {
+    expect(estimates).toContain('if (lakTotal === null) return null;');
   });
 });
 
 describe('InvoicesView', () => {
+  it('keeps every LAK conversion behind the D1-shop check (unchanged, no daily rates)', () => {
+    const gates = invoices.match(/isD1Shop && showsLakConversion\(/g) ?? [];
+    const uses = invoices.match(/showsLakConversion\(/g) ?? [];
+    expect(uses.length).toBeGreaterThan(0);
+    expect(gates.length).toBe(uses.length);
+    expect(invoices).toContain('useLakRates()');
+  });
+
   it('print equivalent needs a rate and names the actual currency', () => {
     expect(invoices).toContain('showsLakConversion(displayCur) && lakRateFor(displayCur) > 0');
     expect(invoices).toContain('(1 ${displayCur} = ${lakRateFor(displayCur)} LAK)');

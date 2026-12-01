@@ -87,3 +87,56 @@ export function lakRatePlaceholder(currency: string): string {
   const hint = PLACEHOLDER_RATES[normCode(currency)];
   return hint ? `e.g. ${hint}` : 'rate';
 }
+
+/** One currency group of an estimate: its grand total in that currency. */
+export interface LakGroup {
+  currency: string;
+  total: number;
+}
+
+export interface CombinedLak {
+  /** Sum of every group in Kip, or null while any non-LAK group has no rate. */
+  total: number | null;
+  /** Non-LAK currencies still waiting for a rate. */
+  missing: string[];
+}
+
+/** True when at least one group is billed in something other than LAK. */
+export function needsLakTotal(groups: LakGroup[]): boolean {
+  return groups.some(g => normCode(g.currency) !== LAK);
+}
+
+/**
+ * Every currency group of an estimate, added up in Kip.
+ * LAK groups count as-is; each other group is round(total × its own rate).
+ * A missing rate means no total at all — never a partial sum, never rate 1.
+ */
+export function combinedLakTotal(groups: LakGroup[], rateFor: (currency: string) => number): CombinedLak {
+  const missing: string[] = [];
+  let sum = 0;
+  for (const g of groups) {
+    if (!Number.isFinite(g.total)) continue;
+    const code = normCode(g.currency);
+    if (code === LAK) { sum += Math.round(g.total); continue; }
+    const lak = showsLakConversion(code) ? lakEquivalent(g.total, rateFor(code)) : null;
+    if (lak === null) { if (!missing.includes(code)) missing.push(code); continue; }
+    sum += lak;
+  }
+  return { total: groups.length > 0 && missing.length === 0 ? sum : null, missing };
+}
+
+/** Distinct non-LAK currencies of the groups, in order — the rates the total needs. */
+export function lakRateCurrencies(groups: LakGroup[]): string[] {
+  const out: string[] = [];
+  for (const g of groups) {
+    const code = normCode(g.currency);
+    if (showsLakConversion(code) && !out.includes(code)) out.push(code);
+  }
+  return out;
+}
+
+/** Today's rate rounded to 2 decimals for display and maths, or 0. */
+export function roundDailyRate(rate: number | null | undefined): number {
+  const r = sanitizeLakRate(rate);
+  return r === 0 ? 0 : Math.round(r * 100) / 100;
+}
