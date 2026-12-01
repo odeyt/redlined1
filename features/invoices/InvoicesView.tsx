@@ -39,8 +39,9 @@ import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
 import { translateLineTexts } from '@/lib/ai/translateLine';
 import { needsWatermark } from '@/lib/planGate';
 import { FilterPills } from '@/components/FilterPills';
-import { LakConversionBox, useLakRates } from '@/components/LakConversionBox';
-import { formatLak, lakEquivalent, showsLakConversion } from '@/lib/lakConversion';
+import { LakTotalBox, lakRatesLabel, useLakRates } from '@/components/LakConversionBox';
+import { combinedLakTotal, formatLak, lakRateCurrencies, needsLakTotal } from '@/lib/lakConversion';
+import { invoiceLakGroups } from '@/lib/domain/invoiceMath';
 const fmt = (d: string) => d ? new Date(d).toLocaleDateString() : '—';
 
 // For free text written into the raw-HTML print window.
@@ -160,10 +161,15 @@ export function InvoicesView() {
     ref: string;
     saving: boolean;
   } | null>(null);
-  // One LAK rate per currency (d1_lak_thb_rate, d1_lak_usd_rate, …), per browser.
-  const { rateFor: lakRateFor, updateRate: updateLakRate } = useLakRates();
   const D1_SHOP_IDS = new Set(['38d55fae-741b-4bac-b520-f96eed65bf38', '90b72748-bf01-4456-999f-f4ba48091606']);
   const isD1Shop = D1_SHOP_IDS.has(getShopId());
+  // D1 shops: every invoice also shows its total in LAK, whatever its currencies.
+  // One LAK rate per currency (d1_lak_thb_rate, d1_lak_usd_rate, …), per browser;
+  // with none saved, today's market rate is used.
+  const lakDailyCurrencies = isD1Shop && selected ? lakRateCurrencies(invoiceLakGroups(selected)) : [];
+  const {
+    rateFor: lakRateFor, updateRate: updateLakRate, dailyRateFor: lakDailyRateFor, effectiveRateFor: lakEffectiveRateFor,
+  } = useLakRates(lakDailyCurrencies);
 
   useEffect(() => {
     load();
@@ -421,8 +427,15 @@ export function InvoicesView() {
             return `
               ${printTax > 0 ? `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #eee;font-size:13px;color:#444"><span>Tax / VAT (${taxPct}%)</span><span>+${formatMoney(printTax, displayCur)}</span></div>` : ''}
               <div style="display:flex;justify-content:space-between;padding:10px 0 4px;font-weight:800;font-size:18px;border-top:2px solid #cc0000;margin-top:4px"><span>Total (${displayCur})</span><span style="color:#cc0000">${formatMoney(displayAmt, displayCur)}</span></div>
-              ${isD1Shop && showsLakConversion(displayCur) && lakRateFor(displayCur) > 0 ? `<div style="margin-top:8px;padding:8px 12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:12px;color:#92400e;font-weight:600">≈ LAK Equivalent (1 ${displayCur} = ${lakRateFor(displayCur)} LAK)</span><span style="font-size:16px;font-weight:800;color:#b45309">${formatLak(lakEquivalent(displayAmt, lakRateFor(displayCur)) ?? 0)}</span></div>` : ''}
             `;
+          })()}
+          ${(() => {
+            // Total in LAK — D1 shops only, once every currency has a rate
+            const lakGroups = invoiceLakGroups(inv);
+            if (!isD1Shop || !needsLakTotal(lakGroups)) return '';
+            const lakTotal = combinedLakTotal(lakGroups, lakEffectiveRateFor).total;
+            if (lakTotal === null) return '';
+            return `<div style="margin-top:8px;padding:8px 12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:12px;color:#92400e;font-weight:700">≈ Total in LAK / ລວມທັງໝົດເປັນເງິນກີບ</span><span style="font-size:16px;font-weight:800;color:#b45309">${formatLak(lakTotal)}</span></div><div style="font-size:11px;color:#92400e;margin-top:2px">${lakRatesLabel(lakGroups, lakEffectiveRateFor)}</div></div>`;
           })()}
           ${Object.keys(payByCurPrint).length > 0 ? `
           ${Object.entries(payByCurPrint).map(([cur, amt]) =>
@@ -1992,11 +2005,14 @@ export function InvoicesView() {
                           <span>Total ({displayCur})</span>
                           <span style={{ color: 'var(--accent)' }}>{formatMoney(displayAmt, displayCur)}</span>
                         </div>
-                        {/* LAK conversion — D1 shops only, any non-LAK currency */}
-                        {isD1Shop && showsLakConversion(displayCur) && (
-                          <LakConversionBox currency={displayCur} rate={lakRateFor(displayCur)} onRateChange={v => updateLakRate(displayCur, v)} total={displayAmt} />
-                        )}
                       </>
+                    );
+                  })()}
+                  {/* Total in LAK — D1 shops only, every currency on the invoice */}
+                  {(() => {
+                    const lakGroups = invoiceLakGroups(selected);
+                    return isD1Shop && needsLakTotal(lakGroups) && (
+                      <LakTotalBox groups={lakGroups} rateFor={lakRateFor} dailyRateFor={lakDailyRateFor} onRateChange={updateLakRate} />
                     );
                   })()}
                   {invoicePayments.length > 0 && (() => {
