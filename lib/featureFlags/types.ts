@@ -92,4 +92,10 @@ export type KnownFlagKey =
   // WhatsApp Business (Meta Cloud API, coexistence) — default OFF; pilot D1 Imports only
   | 'whatsapp_business'
   // Laos Auto Parts catalog inquiry sync — default OFF; D1 Imports only (see services/laosInquirySync)
-  | 'laos_inquiry_sync';
+  | 'laos_inquiry_sync'
+  // API v1 bot access to draft estimates and invoices — default OFF
+  | 'api_v1_documents'
+  // AI pilot: English ⇄ Lao line translation via the provider layer (Grok); D1 shops only — default OFF
+  | 'ai_translation'
+  // Estimate drafting from the shop's own past estimates (no AI) — default OFF
+  | 'estimate_drafting';

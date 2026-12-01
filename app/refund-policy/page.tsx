@@ -4,6 +4,8 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Refund Policy — RedlineD1',
   description: 'RedlineD1 subscription refund and cancellation policy.',
+  alternates: { canonical: 'https://www.redlined1.com/refund-policy' },
+  robots: { index: true, follow: true },
 };
 
 export default function RefundPolicyPage() {

@@ -18,12 +18,17 @@ test.describe('landing-preview route', () => {
     );
   });
 
-  test('is marked noindex, nofollow', async ({ page }) => {
+  test('stays indexable and canonicalizes to the public homepage', async ({ page }) => {
+    // proxy.ts rewrites "/" to this route, so this metadata is the homepage.
+    // noindex here would take the homepage out of Google.
     const response = await page.goto('/landing-preview');
     expect(response?.status()).toBeLessThan(400);
-    const robotsMeta = page.locator('meta[name="robots"]');
-    await expect(robotsMeta).toHaveAttribute('content', /noindex/);
-    await expect(robotsMeta).toHaveAttribute('content', /nofollow/);
+    const content = await page.locator('meta[name="robots"]').getAttribute('content');
+    expect(content).not.toMatch(/noindex/);
+    expect(content).not.toMatch(/nofollow/);
+    expect(content).toMatch(/\bindex\b/);
+    expect(content).toMatch(/\bfollow\b/);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://www.redlined1.com');
   });
 
   test('has exactly one h1 and logical heading nesting', async ({ page }) => {

@@ -23,6 +23,7 @@ import { getAdminDb } from '@/lib/supabaseServer';
 import { createDomainContext, type DomainContext } from '@/lib/domain/context';
 import { ApiError, API_ERRORS, type ApiErrorCode } from './errors';
 import { resolvePrincipal, requireScope, type ApiPrincipal } from './principal';
+import { isApiFlagOn, type ApiFlag } from './flags';
 
 /** Requests per key per window. Generous for a workshop integration. */
 const RATE_LIMIT = 120;
@@ -43,6 +44,14 @@ interface Options {
   scopes: string[];
   /** A write needs one unambiguous shop; a read does not. */
   requiresWriteShop?: boolean;
+  /**
+   * 'all' (the default): the caller needs every listed scope.
+   * 'any': at least one. Only for endpoints that describe the key itself,
+   * such as /me, which any working key may call.
+   */
+  scopeMode?: 'all' | 'any';
+  /** Answer 404 unless this flag is on for every shop the key covers. */
+  flag?: ApiFlag;
 }
 
 export function apiSuccess(data: unknown, requestId: string, meta?: Record<string, unknown>, status = 200) {
@@ -89,21 +98,40 @@ export function withApi(
         throw new ApiError('RATE_LIMITED', { limit: RATE_LIMIT, windowSeconds: RATE_WINDOW_SECONDS });
       }
 
-      for (const scope of options.scopes) requireScope(principal, scope);
+      // Before the scope check, so a disabled feature looks the same to every
+      // key: absent, not "you lack the scope for it".
+      //
+      // Evaluated on the key's own OPEN shops, not its read scope: a closed
+      // location merged into the shop (D1 Imports into Location 2) has no flag
+      // row of its own, and its history must not switch the feature off.
+      if (options.flag && !(await isApiFlagOn(db, options.flag, principal.activeShopIds))) {
+        throw new ApiError('NOT_FOUND');
+      }
+
+      if (options.scopeMode === 'any') {
+        if (!options.scopes.some(scope => principal.scopes.includes(scope))) {
+          throw new ApiError('SCOPE_REQUIRED', { required_any: options.scopes });
+        }
+      } else {
+        for (const scope of options.scopes) requireScope(principal, scope);
+      }
 
       if (options.requiresWriteShop && !principal.writeShopId) {
         throw new ApiError('SHOP_NOT_ACCESSIBLE', {
-          reason: 'This key covers several shops, so a write has no unambiguous target. Use a shop-scoped key.',
+          reason: principal.activeShopIds.length === 0
+            ? 'This key belongs to a closed shop, which takes no new records.'
+            : 'This key covers several shops, so a write has no unambiguous target. Use a shop-scoped key.',
         });
       }
 
       const domain = createDomainContext({
         organizationId: principal.organizationId,
-        // A read still needs a shopId on the context; the first permitted shop
-        // is only a default — every read is scoped by shopIds, not by this.
-        shopId: principal.writeShopId ?? principal.shopIds[0],
+        // Writes land in writeShopId (the key's one open shop). A read still
+        // needs a shopId on the context; it is only a default, since every
+        // read is scoped by shopIds, which include merged closed locations.
+        shopId: principal.writeShopId ?? principal.activeShopIds[0] ?? principal.ownShopIds[0],
         shopIds: principal.shopIds,
-        actor: { userId: null, type: 'api', role: 'api_key' },
+        actor: { userId: null, type: 'api', role: 'api_key', apiKey: { id: principal.keyId, name: principal.name } },
         capabilities: principal.capabilities,
         requestId,
       });
