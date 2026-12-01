@@ -1,4 +1,5 @@
 ﻿import { supabase } from '@/lib/supabase';
+import { syncPartsEstimateToLaos } from './laosInquirySync';
 import { recordAudit } from '@/lib/domain/auditFromBrowser';
 import { AUDIT } from '@/lib/domain/audit';
 import { getShopId, getShopIds } from '@/lib/shopStore';
@@ -265,10 +266,28 @@ export async function createPartsEstimate(
       jobCardNumber: data.job_card_number, customer: data.customer_name,
     },
   });
-  return mapEstimate(data);
+  const created = mapEstimate(data);
+  // Laos Auto Parts catalog sync (D1 Imports only, flag-gated — see
+  // services/laosInquirySync). Fire-and-forget: it can never fail or delay
+  // the save, and it no-ops for shops/quotations it does not apply to.
+  void syncPartsEstimateToLaos(created);
+  return created;
 }
 
 export async function updatePartsEstimate(id: string, o: Partial<Omit<PartsEstimate, 'id' | 'createdAt'>>): Promise<PartsEstimate> {
+  // Laos catalog sync fires when a vehicle is ADDED to a quotation that had
+  // none (the create hook cannot see those — the quotation predates its
+  // vehicle). Read the current vehicle first, only when this update sets
+  // one; a vehicle swap (one vehicle replaced by another) deliberately
+  // does not re-sync — the inquiry already raised stays the record, and a
+  // fresh one is one create away if the shop wants it.
+  let vehicleAdded = false;
+  if (o.vehicle && o.vehicle.trim()) {
+    const { data: before } = await supabase
+      .from('parts_estimates').select('vehicle')
+      .eq('id', id).in('shop_id', getShopIds()).maybeSingle();
+    vehicleAdded = !(((before?.vehicle as string | null) ?? '').trim());
+  }
   // If all required fields are present, do a full update via buildPayload.
   // If only a subset (e.g. status + notes), build a partial column map to avoid
   // writing undefined values that violate NOT NULL constraints.
@@ -294,7 +313,9 @@ export async function updatePartsEstimate(id: string, o: Partial<Omit<PartsEstim
       jobCardNumber: data.job_card_number, customer: data.customer_name,
     },
   });
-  return mapEstimate(data);
+  const updated = mapEstimate(data);
+  if (vehicleAdded) void syncPartsEstimateToLaos(updated);
+  return updated;
 }
 
 function buildPartialPayload(o: Partial<Omit<PartsEstimate, 'id' | 'createdAt'>>): Record<string, unknown> {

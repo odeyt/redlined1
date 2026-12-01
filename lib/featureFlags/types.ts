@@ -90,4 +90,6 @@ export type KnownFlagKey =
   // Redline AI prototype (read-only chat panel) — default OFF
   | 'redline_ai'
   // WhatsApp Business (Meta Cloud API, coexistence) — default OFF; pilot D1 Imports only
-  | 'whatsapp_business';
+  | 'whatsapp_business'
+  // Laos Auto Parts catalog inquiry sync — default OFF; D1 Imports only (see services/laosInquirySync)
+  | 'laos_inquiry_sync';
