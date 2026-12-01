@@ -20,6 +20,7 @@ import { MultiLocationSection } from '@/components/marketing/MultiLocationSectio
 import { IntelligencePhilosophySection } from '@/components/marketing/IntelligencePhilosophySection';
 import { ProductEvolutionSection } from '@/components/marketing/ProductEvolutionSection';
 import { DemoVideoSection } from '@/components/marketing/DemoVideoSection';
+import { TestimonialSection } from '@/components/marketing/TestimonialSection';
 import { PricingSection } from '@/components/marketing/PricingSection';
 import { ReliabilitySection } from '@/components/marketing/ReliabilitySection';
 import { FAQSection } from '@/components/marketing/FAQSection';
@@ -73,6 +74,7 @@ export default function LandingPreviewPage() {
         <IntelligencePhilosophySection />
         <ProductEvolutionSection />
         <DemoVideoSection />
+        <TestimonialSection />
         <PricingSection />
         <ReliabilitySection />
         <FAQSection />
