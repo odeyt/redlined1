@@ -9,6 +9,8 @@ import { useAppDispatch, useAppState } from '@/lib/store';
 import { Panel } from '@/components/Panel';
 import { FilterPills } from '@/components/FilterPills';
 import { TechPills } from '@/components/TechPill';
+import { IntakeMonthTag, IntakeMonthLegend } from '@/components/IntakeMonthTag';
+import { intakeMonthsIn, intakeStripe } from '@/lib/intakeMonth';
 import {
   fetchRepairOrders, createRepairOrder, updateRepairOrder,
   deleteRepairOrder, nextRONumber, calcROTotal, calcPartsTotal,
@@ -365,6 +367,8 @@ export function RepairOrdersView() {
   const { role, currentShop, shopId } = useShop();
   const isTech = role === 'technician';
   const intentIntake = useFeatureFlag('intent_intake');
+  // Colour each vehicle by the month it came in (RO opened date). Default OFF.
+  const intakeColors = useFeatureFlag('intake_month_colors');
 
   // Role alone is not the answer. A shop can withhold invoicing or estimates
   // from managers in Role Permissions, and D1 Imports does — so `!isTech` let
@@ -1099,6 +1103,12 @@ export function RepairOrdersView() {
           )}
 
 
+          {intakeColors && roPage.pageItems.length > 0 && (
+            <div style={{ marginTop: -6, marginBottom: 12 }}>
+              <IntakeMonthLegend months={intakeMonthsIn(roPage.pageItems.map(ro => ro.openedDate))} />
+            </div>
+          )}
+
           {loading && <p style={{ color: 'var(--muted)' }}>Loading repair orders…</p>}
           {!loading && filtered.length === 0 && (
             <p style={{ color: 'var(--muted)', textAlign: 'center', padding: 20 }}>
@@ -1112,7 +1122,7 @@ export function RepairOrdersView() {
               const isLatest = ro.id === orders[0]?.id;
               return (
                 <div key={ro.id} onClick={() => { setSelected(ro); setShowForm(false); }}
-                  style={{ padding: '12px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${isSelected ? 'var(--accent)' : 'var(--line)'}`, background: isSelected ? 'rgba(204,0,0,0.06)' : 'var(--surface-soft)', transition: 'all 0.15s' }}>
+                  style={{ padding: intakeColors ? '12px 14px 12px 18px' : '12px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${isSelected ? 'var(--accent)' : 'var(--line)'}`, background: isSelected ? 'rgba(204,0,0,0.06)' : 'var(--surface-soft)', transition: 'all 0.15s', boxShadow: intakeColors ? intakeStripe(ro.openedDate) : undefined }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <div>
                       <strong style={{ fontSize: 14 }}>{ro.roNumber}</strong>
@@ -1123,7 +1133,10 @@ export function RepairOrdersView() {
                     </div>
                     <div style={{ textAlign: 'right' }}>
                       {!isTech && <div style={{ fontWeight: 700, fontSize: 14 }}>{formatMoney(calcROTotal(ro), ro.currency)}</div>}
-                      <div style={{ fontSize: 11, color: 'var(--muted)' }}>{fmt(ro.openedDate)}</div>
+                      <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 5, marginTop: 2 }}>
+                        {intakeColors && <IntakeMonthTag date={ro.openedDate} />}
+                        {fmt(ro.openedDate)}
+                      </div>
                     </div>
                   </div>
                   {ro.concern && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6, borderTop: '1px solid var(--line)', paddingTop: 6 }}>🔴 {ro.concern.slice(0, 80)}{ro.concern.length > 80 ? '…' : ''}</div>}
