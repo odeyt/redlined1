@@ -98,4 +98,6 @@ export type KnownFlagKey =
   // AI pilot: English ⇄ Lao line translation via the provider layer (Grok); D1 shops only — default OFF
   | 'ai_translation'
   // Estimate drafting from the shop's own past estimates (no AI) — default OFF
-  | 'estimate_drafting';
+  | 'estimate_drafting'
+  // Colour-code vehicles by intake month on Repair Orders + Job Cards (display only) — default OFF
+  | 'intake_month_colors';

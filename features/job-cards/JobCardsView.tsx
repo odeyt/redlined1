@@ -10,6 +10,9 @@ import { Panel } from '@/components/Panel';
 import { Badge } from '@/components/Badge';
 import { TechPill, TechPills } from '@/components/TechPill';
 import { Workflow } from '@/components/Workflow';
+import { IntakeMonthTag, IntakeMonthLegend } from '@/components/IntakeMonthTag';
+import { intakeMonthsIn, intakeStripe } from '@/lib/intakeMonth';
+import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
 import { Icon } from '@/components/Icon';
 import { StatCard } from '@/components/StatCard';
 import {
@@ -798,6 +801,9 @@ export function JobCardsView() {
   )).sort();
   const queueStatuses = Array.from(new Set(jobs.map(j => j.status))).sort();
 
+  // Colour each vehicle by the month it was checked in. Default OFF.
+  const intakeColors = useFeatureFlag('intake_month_colors');
+
   // Apply filters
   const filteredJobs = jobs.filter(j => {
     if (filterService && !j.serviceType.toLowerCase().includes(filterService.toLowerCase())) return false;
@@ -1069,6 +1075,11 @@ export function JobCardsView() {
             {!loading && jobs.length > 0 && filteredJobs.length === 0 && (
               <p style={{ color: 'var(--muted)' }}>No jobs match this filter. <button onClick={() => { setFilterService(''); setFilterStatus(''); }} style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }}>Clear filter</button></p>
             )}
+            {intakeColors && filteredJobs.length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <IntakeMonthLegend months={intakeMonthsIn(filteredJobs.map(j => j.checkInDate))} />
+              </div>
+            )}
             {filteredJobs.length > 0 && (
               <table>
                 <thead>
@@ -1121,7 +1132,7 @@ export function JobCardsView() {
                       </tr>
                     ) : (
                       <tr key={job.id} style={{ cursor: 'pointer' }} onClick={e => { if ((e.target as HTMLElement).closest('button')) return; setSelectedJob(job); }}>
-                        <td>
+                        <td style={intakeColors ? { boxShadow: intakeStripe(job.checkInDate) } : undefined}>
                           <strong>{job.id}</strong>
                           <div className="meta">{job.ro ?? '—'} → {job.invoice ?? 'Invoice pending'}</div>
                         </td>
@@ -1151,6 +1162,7 @@ export function JobCardsView() {
                         </td>
                         <td>
                           <div style={{ fontSize: 11 }}>In: {fmt(job.checkInDate)}</div>
+                          {intakeColors && <div style={{ marginTop: 3 }}><IntakeMonthTag date={job.checkInDate} /></div>}
                         </td>
                         <td><Workflow steps={job.workflow} /></td>
                         <td>
@@ -1176,6 +1188,11 @@ export function JobCardsView() {
       {tab === 'closed' && (
         <Panel title="Closed Jobs Archive" hint="Completed and closed job cards — read only">
           {closedJobs.length === 0 && <p style={{ color: 'var(--muted)' }}>No closed jobs yet.</p>}
+          {intakeColors && closedJobs.length > 0 && (
+            <div style={{ marginBottom: 10 }}>
+              <IntakeMonthLegend months={intakeMonthsIn(closedJobs.map(j => j.checkInDate))} />
+            </div>
+          )}
           {closedJobs.length > 0 && (
             <table>
               <thead>
@@ -1184,11 +1201,11 @@ export function JobCardsView() {
               <tbody>
                 {closedJobs.map(job => (
                   <tr key={job.id}>
-                    <td><strong>{job.id}</strong><div className="meta">{job.invoice ?? '—'}</div></td>
+                    <td style={intakeColors ? { boxShadow: intakeStripe(job.checkInDate) } : undefined}><strong>{job.id}</strong><div className="meta">{job.invoice ?? '—'}</div></td>
                     <td>{job.customer}<div className="meta">{job.vehicle}</div></td>
                     <td>{job.serviceType}<div className="meta"><Badge text={job.priority} /></div></td>
                     <td><TechPills value={job.technicians.join(', ')} /></td>
-                    <td style={{ fontSize: 12 }}>{fmt(job.checkInDate)}</td>
+                    <td style={{ fontSize: 12 }}>{fmt(job.checkInDate)}{intakeColors && <div style={{ marginTop: 3 }}><IntakeMonthTag date={job.checkInDate} /></div>}</td>
                     <td style={{ fontSize: 12 }}>{fmt(job.closedDate)}</td>
                     <td><Badge text="Closed" /></td>
                     <td>
