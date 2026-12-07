@@ -35,6 +35,7 @@ const PUBLIC_PATHS = [
   '/login', '/signup', '/help', '/forgot-password', '/reset-password',
   '/auth/callback', '/landing-preview', '/privacy', '/terms', '/refund-policy',
   '/billing/success', '/billing/canceled', '/contact-sales', '/shop-audit',
+  '/pricing', '/features',
   '/shop-owner-demo',
   '/api/billing/webhook', '/api/contact-sales', '/api/shop-audit', '/api/ping', '/api/push/send',
   // Called right after signUp(), before the new user has a session — gated
