@@ -2,6 +2,8 @@
 export const SEO_PAGE_PATHS = [
   '/mobile-mechanic-software',
   '/digital-vehicle-inspection-software',
+  '/pricing',
+  '/features',
 ] as const;
 
 export function isSeoPagePath(pathname: string): boolean {
