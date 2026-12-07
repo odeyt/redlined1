@@ -157,6 +157,8 @@ export const AUDIT = {
   vehicleUpdated: 'vehicle.updated',
   vehicleTransferred: 'vehicle.transferred',
   vehicleDeleted: 'vehicle.deleted',
+  /** An OBD-II scan pushed from a shop's local scanner and stored. */
+  diagnosticScanRecorded: 'diagnostic_scan.recorded',
   repairOrderCreated: 'repair_order.created',
   repairOrderUpdated: 'repair_order.updated',
   repairOrderDeleted: 'repair_order.deleted',

@@ -17,7 +17,7 @@ import { getFeatureFlagEnvironment } from '@/lib/environment';
 import type { FeatureFlag } from '@/lib/featureFlags/types';
 
 /** The flags an API route may be gated on. Adding one is a reviewed change. */
-export const API_FLAGS = ['api_v1_documents'] as const;
+export const API_FLAGS = ['api_v1_documents', 'vehicle_diagnostics'] as const;
 export type ApiFlag = typeof API_FLAGS[number];
 
 /**

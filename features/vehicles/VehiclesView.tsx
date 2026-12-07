@@ -24,6 +24,7 @@ import { fetchVehicleImages, uploadVehicleImage, deleteVehicleImage, vehicleImag
 import { CameraCapture } from '@/components/camera/CameraCapture';
 import { PhotoGalleryModal } from '@/components/PhotoGalleryModal';
 import { VehicleQualityPanel } from '@/features/vehicles/VehicleQualityPanel';
+import { VehicleDiagnosticsPanel } from '@/features/vehicles/VehicleDiagnosticsPanel';
 import { applyEnrichedFieldsToForm, type AppliedField } from '@/lib/vehicles/enrichmentSync';
 import { isCompletedStatus, matchesReportPeriod } from '@/lib/vehicles/reportMonth';
 import {
@@ -496,6 +497,9 @@ function VehicleDrawer({ vehicle, customers, allVehicles, technicians, thumbUrls
   const [pulling, setPulling] = useState(false);
   const [showVehicleIntelligence, setShowVehicleIntelligence] = useState(false);
   const [showOtherVehicles, setShowOtherVehicles] = useState(false);
+  // OBD-II scans pushed from the shop's local scanner. Off by default; the
+  // panel (and its fetch) only exist when the flag is on for this shop.
+  const showDiagnostics = useFeatureFlag('vehicle_diagnostics');
 
   // Auto-decode VIN on mount if it's 17 chars and year/make are missing
   useEffect(() => {
@@ -1670,6 +1674,14 @@ function VehicleDrawer({ vehicle, customers, allVehicles, technicians, thumbUrls
             <VehicleIntelligenceErrorBoundary>
               <VehicleIntelligencePanel vehicleId={vehicle.id} />
             </VehicleIntelligenceErrorBoundary>
+          </div>
+        )}
+
+        {/* Diagnostics Panel — OBD-II scans pushed from the shop's scanner.
+            Additive, flag-gated, read-only, isolated. */}
+        {showDiagnostics && vehicle.id && (
+          <div style={{ padding: '0 20px 16px' }}>
+            <VehicleDiagnosticsPanel vehicleId={vehicle.id} />
           </div>
         )}
 
