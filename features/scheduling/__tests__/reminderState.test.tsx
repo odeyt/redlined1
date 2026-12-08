@@ -12,7 +12,10 @@ const record = (id: string, customer: string) => ({
 });
 
 jest.mock('@/lib/store', () => ({ useAppDispatch: () => jest.fn(), useAppState: () => ({ prefill: null }) }));
-jest.mock('@/components/featureFlags/FeatureFlagProvider', () => ({ useFeatureFlag: () => false }));
+let flagOn = true;
+jest.mock('@/components/featureFlags/FeatureFlagProvider', () => ({
+  useFeatureFlag: (key: string) => key === 'appointment_reminders' && flagOn,
+}));
 jest.mock('@/features/intake/IntakePanel', () => ({ IntakePanel: () => null }));
 jest.mock('@/components/PhotoGalleryModal', () => ({ PhotoGalleryModal: () => null }));
 jest.mock('@/services/entityImageService', () => ({}));
@@ -32,7 +35,16 @@ jest.mock('@/services/appointmentReminderService', () => ({
   }),
 }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); flagOn = true; });
+
+it('shows nothing about reminders without the feature flag', async () => {
+  flagOn = false;
+  render(<AppointmentsView />);
+
+  expect(await screen.findByText('Confirming Customer')).toBeTruthy();
+  expect(screen.queryByText('✓ Customer confirmed')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
 
 it('shows what each customer answered', async () => {
   render(<AppointmentsView />);

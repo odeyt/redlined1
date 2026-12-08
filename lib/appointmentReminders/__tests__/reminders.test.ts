@@ -87,6 +87,7 @@ function world(appointments: Row[], settings: Row[] = [{ shop_id: 'pilot', enabl
       { shop_id: 'off', company_name: 'Off Shop', address: '2 Main St, Hartford, CT 06101' },
     ],
     shop_mirrors: [],
+    feature_flags: [{ flag_key: 'appointment_reminders', scope: 'shop', shop_id: 'pilot', enabled: true }],
   });
 }
 
@@ -144,6 +145,28 @@ describe('appointment reminders', () => {
       expect(mail.sent).toHaveLength(0);
       expect(db.tables.appointment_reminders).toHaveLength(0);
     }
+  });
+
+  it('needs the feature flag as well as the shop switch', async () => {
+    const db = world([booking('a1', 'pilot')]);
+    const mail = mailbox();
+    await runAppointmentReminders({ db, transport: mail.transport, config, now: NOW });
+    const token = tokenIn(mail.sent[0]);
+    expect(await readLink(db, token, NOW)).not.toBe('gone');
+
+    // Withdrawn: the link stops working.
+    db.tables.feature_flags[0].enabled = false;
+    expect(await recordAnswer(db, token, 'confirmed', '', NOW)).toBe('gone');
+
+    // Never granted: switched on in Settings, still nothing sent.
+    for (const rows of [[], [{ flag_key: 'appointment_reminders', scope: 'shop', shop_id: 'off', enabled: true }]]) {
+      const other = world([booking('a1', 'pilot')]);
+      other.tables.feature_flags = rows;
+      expect(await runAppointmentReminders({ db: other, transport: mail.transport, config, now: NOW }))
+        .toMatchObject({ shopsEnabled: 0, sent: 0 });
+      expect(other.tables.appointment_reminders).toHaveLength(0);
+    }
+    expect(mail.sent).toHaveLength(1);
   });
 
   it('does not email another shop, an arrived or past booking, or one outside the window', async () => {

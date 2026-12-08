@@ -108,6 +108,7 @@ export function AppointmentsView() {
   const dispatch = useAppDispatch();
   const { prefill } = useAppState();
   const intentIntake = useFeatureFlag('intent_intake');
+  const remindersOn = useFeatureFlag('appointment_reminders');
   // The appointment just checked in, while staff decide whether to open its repair order.
   const [checkInIntake, setCheckInIntake] = useState<AppointmentRecord | null>(null);
 
@@ -148,8 +149,6 @@ export function AppointmentsView() {
       .catch(err => setFetchError(err?.message ?? 'Unknown error loading appointments'))
       .finally(() => setLoading(false));
 
-    void fetchReminderStates().then(setReminders);
-
     function onSettingsUpdate(e: Event) {
       const d = (e as CustomEvent).detail ?? {};
       if (d.appointmentBays !== undefined) setBays(d.appointmentBays);
@@ -158,6 +157,11 @@ export function AppointmentsView() {
     window.addEventListener('shop-settings-updated', onSettingsUpdate);
     return () => window.removeEventListener('shop-settings-updated', onSettingsUpdate);
   }, []);
+
+  // Flags arrive after the first render, and change with the active shop.
+  useEffect(() => {
+    if (remindersOn) void fetchReminderStates().then(setReminders);
+  }, [remindersOn]);
 
   function notify(msg: string) { setToast(msg); setTimeout(() => setToast(''), 3000); }
 
@@ -244,7 +248,7 @@ export function AppointmentsView() {
   // Reminders go only to a linked customer, so link when the name is
   // unambiguous. Nothing is changed while the customer list is not loaded.
   function linkCustomer(appointmentId: string, name: string) {
-    if (customers.length === 0) return;
+    if (!remindersOn || customers.length === 0) return;
     const matches = customers.filter(c => c.name === name);
     void linkAppointmentCustomer(appointmentId, matches.length === 1 ? matches[0].id : null);
   }
@@ -303,7 +307,8 @@ export function AppointmentsView() {
   }
 
   const colSpan = enableAppointmentBay ? 10 : 9;
-  const reminderFor = (record: AppointmentRecord) => reminders[slotKey(record.id, record.date, record.data[0])];
+  const reminderFor = (record: AppointmentRecord) =>
+    remindersOn ? reminders[slotKey(record.id, record.date, record.data[0])] : undefined;
   const rescheduleRequests = appts.filter(a => reminderFor(a)?.response === 'reschedule_requested');
 
   return (

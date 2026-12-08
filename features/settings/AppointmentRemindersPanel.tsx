@@ -2,16 +2,24 @@
 
 /**
  * Settings → Appointment reminders, for the active shop. Off until switched on.
- * Renders nothing where the tables do not exist yet.
+ * Renders nothing, and asks for nothing, unless the `appointment_reminders`
+ * feature flag is on for the shop; also nothing where the tables do not exist.
  */
 import { useEffect, useState } from 'react';
 import { Panel } from '@/components/Panel';
+import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
 import { isValidTimezone } from '@/lib/morningBrief/timezone';
 import {
   effectiveTimezone, fetchReminderSettings, saveReminderSettings, type ReminderSettings,
 } from '@/services/appointmentReminderService';
 
 export function AppointmentRemindersPanel() {
+  const enabled = useFeatureFlag('appointment_reminders');
+  if (!enabled) return null;
+  return <ReminderSettingsForm />;
+}
+
+function ReminderSettingsForm() {
   const [settings, setSettings] = useState<ReminderSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');

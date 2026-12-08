@@ -78,4 +78,9 @@ GRANT SELECT                 ON public.appointment_reminders         TO authenti
 GRANT ALL ON public.appointment_reminder_settings TO service_role;
 GRANT ALL ON public.appointment_reminders         TO service_role;
 
+-- The feature flag, seeded OFF so it is listed in Settings → Feature Flags.
+INSERT INTO public.feature_flags (flag_key, enabled, description)
+VALUES ('appointment_reminders', false, 'Appointment reminder emails. Enable per shop for the pilot, not globally.')
+ON CONFLICT DO NOTHING;
+
 COMMIT;

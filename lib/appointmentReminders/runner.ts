@@ -1,7 +1,7 @@
 /**
  * One pass of the reminder job (.github/workflows/appointment-reminders.yml).
  *
- * For each shop that has switched reminders on: take its upcoming appointments
+ * For each shop that has the feature flag and has switched reminders on: take its upcoming appointments
  * that are inside the lead window, claim a row for the slot (the unique key
  * means a slot is only ever emailed once), send, and record the outcome. A
  * definite rejection may be retried on a later pass; an uncertain outcome never
@@ -13,6 +13,7 @@ import {
   DEFAULT_LEAD_HOURS, appointmentInstant, hasArrived, isDue, recipientFor, reminderTimezone, renderReminderEmail,
 } from './core';
 import type { ReminderConfig } from './config';
+import { remindersFlagOn } from './flag';
 import { hashToken, newToken } from './token';
 
 export interface ReminderDb { from(table: string): unknown }
@@ -64,7 +65,7 @@ export async function runAppointmentReminders(opts: {
   for (const setting of enabled) {
     const shopId = str(setting.shop_id);
     const [shop] = await rows(table(db, 'shops').select('id, name, archived_at').eq('id', shopId));
-    if (!shop || shop.archived_at) continue;
+    if (!shop || shop.archived_at || !(await remindersFlagOn(db, shopId))) continue;
     report.shopsEnabled += 1;
 
     const [profile] = await rows(table(db, 'shop_settings').select('*').eq('shop_id', shopId));

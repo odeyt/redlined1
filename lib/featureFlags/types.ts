@@ -100,4 +100,6 @@ export type KnownFlagKey =
   // Estimate drafting from the shop's own past estimates (no AI) — default OFF
   | 'estimate_drafting'
   // Colour-code vehicles by intake month on Repair Orders + Job Cards (display only) — default OFF
-  | 'intake_month_colors';
+  | 'intake_month_colors'
+  // Appointment reminder emails with customer confirmation — default OFF; pilot shop only
+  | 'appointment_reminders';

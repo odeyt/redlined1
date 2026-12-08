@@ -3,6 +3,7 @@
  * appointment: a reschedule request is only captured for the shop.
  */
 import { appointmentInstant, reminderTimezone, whenText } from './core';
+import { remindersFlagOn } from './flag';
 import type { ReminderDb } from './runner';
 import { hashToken } from './token';
 
@@ -28,7 +29,10 @@ async function one(db: ReminderDb, name: string, column: string, value: string):
   return data ?? null;
 }
 
-/** 'gone' covers a wrong token, a cancelled or moved appointment, and a past one. */
+/**
+ * 'gone' covers a wrong token, a cancelled or moved appointment, a past one,
+ * and a shop whose flag was withdrawn (it could not see the answer).
+ */
 export async function readLink(
   db: ReminderDb,
   token: string,
@@ -41,6 +45,7 @@ export async function readLink(
   if (!appt || str(appt.date) !== str(reminder.appt_date) || str(appt.time) !== str(reminder.appt_time)) return 'gone';
 
   const shopId = str(reminder.shop_id);
+  if (!(await remindersFlagOn(db, shopId))) return 'gone';
   const [shop, profile, setting] = await Promise.all([
     one(db, 'shops', 'id', shopId),
     one(db, 'shop_settings', 'shop_id', shopId),
