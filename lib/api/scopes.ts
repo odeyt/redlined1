@@ -29,6 +29,11 @@ export const API_SCOPES = [
   // invoices:read, so a key can be allowed the data but not the printable
   // document a customer could be handed.
   'pdf:read',
+  // OBD-II diagnostic scans pushed from a shop's local scanner, only behind
+  // vehicle_diagnostics. Read-only history; write means "record a finished
+  // scan". No scope here reads or writes anything else on a vehicle.
+  'diagnostics:read',
+  'diagnostics:write',
 ] as const;
 
 export type ApiScope = typeof API_SCOPES[number];
@@ -76,6 +81,13 @@ const SCOPE_CAPABILITIES: Record<ApiScope, readonly string[]> = {
   // No capability of its own: the document read is granted by estimates:read
   // or invoices:read, which the PDF routes also require.
   'pdf:read': [],
+
+  // Recording a scan needs to READ the vehicle first, to verify the one the
+  // scan names belongs to this tenant before anything is stored — the same
+  // defence vehicles:write uses for customers. It is vehicles.read only, never
+  // vehicles.manage: a scanner records diagnostics, it does not edit the car.
+  'diagnostics:read':  ['diagnostics.read'],
+  'diagnostics:write': ['diagnostics.read', 'diagnostics.manage', 'vehicles.read'],
 };
 
 export function isApiScope(value: string): value is ApiScope {
