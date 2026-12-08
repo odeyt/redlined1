@@ -1,6 +1,7 @@
 'use client';
 
-import { LINE_TYPE_OPTIONS, asLineType, type LineType } from '@/lib/domain/lineType';
+import { toFormLine, type FormLine } from '@/lib/estimates/formLine';
+import { LINE_TYPE_OPTIONS, asLineType } from '@/lib/domain/lineType';
 import { useEffect, useRef, useState } from 'react';
 import { CreatedByApiBadge } from '@/components/CreatedByApiBadge';
 import { createPortal } from 'react-dom';
@@ -25,7 +26,7 @@ import { PartsSearchLauncher } from './PartsSearchLauncher';
 import { DraftFromHistoryLauncher } from './DraftFromHistoryLauncher';
 import type { SuggestedLine } from '@/lib/estimates/draftFromHistory';
 import type { AddPartPayload } from './PartsSearchModal';
-import { buildEstimateLineFromPart, type PartsSourceSnapshot } from '@/lib/parts/snapshot';
+import { buildEstimateLineFromPart } from '@/lib/parts/snapshot';
 import { fetchJobCards, type JobCardFull } from '@/services/jobCardService';
 import type { Vehicle } from '@/lib/types';
 import { fetchShopSettings, type ShopSettings } from '@/services/shopSettingsService';
@@ -48,15 +49,6 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 // Form uses strings so the user can type freely (decimals, clearing)
-type FormLine = {
-  description: string; laoDescription: string; qty: string; cost: string;
-  markup: string; rate: string; currency: string;
-  type?: LineType;
-  /** Part number, when the line came from Parts Intelligence. */
-  note?: string;
-  /** Frozen provider snapshot. Absent on every hand-typed line. */
-  partsSource?: PartsSourceSnapshot;
-};
 const EMPTY_LINE: FormLine = { description: '', laoDescription: '', qty: '1', cost: '', markup: '', rate: '0', currency: '' };
 
 
@@ -279,7 +271,7 @@ export function EstimatesView() {
       vehicle: est.vehicle,
       jobCardId: est.jobCardId,
       status: est.status,
-      lines: est.lines.length > 0 ? est.lines.map(l => ({ type: l.type, description: l.description, laoDescription: l.laoDescription || '', qty: String(l.qty), cost: l.cost != null ? String(l.cost) : '', markup: l.markup != null ? String(l.markup) : '', rate: String(l.rate), currency: l.currency || '' })) : [{ ...EMPTY_LINE }],
+      lines: est.lines.length > 0 ? est.lines.map(toFormLine) : [{ ...EMPTY_LINE }],
       discount: est.discount ?? 0,
       shopSupplies: 0,
       taxRate: est.taxRate ?? 0,
