@@ -69,6 +69,10 @@ import {
   fetchAppointments, createAppointment, updateAppointment, deleteAppointment,
   type AppointmentRecord,
 } from '@/services/appointmentService';
+import {
+  fetchReminderStates, linkAppointmentCustomer, slotKey, type ReminderState,
+} from '@/services/appointmentReminderService';
+import { ReminderStatus } from './ReminderStatus';
 import type { Customer } from '@/lib/types';
 import type { Technician } from '@/services/technicianService';
 import type { Vehicle } from '@/lib/types';
@@ -123,6 +127,7 @@ export function AppointmentsView() {
   const [fetchError, setFetchError] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
   const [photoAppt, setPhotoAppt] = useState<{ id: string; label: string } | null>(null);
+  const [reminders, setReminders] = useState<Record<string, ReminderState>>({});
 
   useEffect(() => {
     // Load form data (customers, vehicles, settings) independently from appointments
@@ -142,6 +147,8 @@ export function AppointmentsView() {
       .then(records => { setAppts(records); setFetchError(''); })
       .catch(err => setFetchError(err?.message ?? 'Unknown error loading appointments'))
       .finally(() => setLoading(false));
+
+    void fetchReminderStates().then(setReminders);
 
     function onSettingsUpdate(e: Event) {
       const d = (e as CustomEvent).detail ?? {};
@@ -234,6 +241,14 @@ export function AppointmentsView() {
     setShowForm(true);
   }
 
+  // Reminders go only to a linked customer, so link when the name is
+  // unambiguous. Nothing is changed while the customer list is not loaded.
+  function linkCustomer(appointmentId: string, name: string) {
+    if (customers.length === 0) return;
+    const matches = customers.filter(c => c.name === name);
+    void linkAppointmentCustomer(appointmentId, matches.length === 1 ? matches[0].id : null);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.date || !form.time || !form.customer || !form.service) return;
@@ -246,10 +261,12 @@ export function AppointmentsView() {
     try {
       if (editingId) {
         await updateAppointment(editingId, form.date, row);
+        linkCustomer(editingId, row[1]);
         setAppts(prev => prev.map(a => a.id === editingId ? { id: editingId, date: form.date, data: row } : a));
         notify(`Appointment updated for ${row[1]}.`);
       } else {
         const created = await createAppointment(form.date, row);
+        linkCustomer(created.id, row[1]);
         setAppts(prev => [...prev, created].sort((a, b) => a.date.localeCompare(b.date) || a.data[0].localeCompare(b.data[0])));
         notify(`Appointment booked for ${row[1]}.`);
       }
@@ -286,6 +303,8 @@ export function AppointmentsView() {
   }
 
   const colSpan = enableAppointmentBay ? 10 : 9;
+  const reminderFor = (record: AppointmentRecord) => reminders[slotKey(record.id, record.date, record.data[0])];
+  const rescheduleRequests = appts.filter(a => reminderFor(a)?.response === 'reschedule_requested');
 
   return (
     <>
@@ -303,6 +322,21 @@ export function AppointmentsView() {
         {fetchError && (
           <div style={{ marginBottom: 16, padding: '12px 16px', background: '#fff0f0', border: '1px solid #fca5a5', borderRadius: 8, color: '#dc2626', fontSize: 13 }}>
             <strong>⚠ Error loading appointments:</strong> {fetchError}
+          </div>
+        )}
+
+        {rescheduleRequests.length > 0 && (
+          <div role="alert" style={{ marginBottom: 16, padding: '12px 16px', border: '1px solid #d97706', borderRadius: 8, fontSize: 13 }}>
+            <strong>Reschedule requests ({rescheduleRequests.length})</strong>
+            <div style={{ color: 'var(--muted)' }}>These appointments have not been moved. Contact the customer, then edit the date or time.</div>
+            {rescheduleRequests.map(record => (
+              <div key={record.id} style={{ marginTop: 8 }}>
+                <button type="button" className="mini-btn" onClick={() => openEdit(record)}>
+                  {record.data[1]} — {formatDate(record.date)} {record.data[0]}
+                </button>
+                {reminderFor(record)?.note && <span style={{ marginLeft: 8 }}>“{reminderFor(record)?.note}”</span>}
+              </div>
+            ))}
           </div>
         )}
 
@@ -334,7 +368,10 @@ export function AppointmentsView() {
                     <td><Badge text={a[4]} /></td>
                     <td><TechPills value={a[7] ?? ''} /></td>
                     {enableAppointmentBay && <td style={{ color: 'var(--muted)', fontSize: 12 }}>{a[5] || '—'}</td>}
-                    <td><Badge text={a[6]} /></td>
+                    <td>
+                      <Badge text={a[6]} />
+                      <ReminderStatus state={reminderFor(record)} />
+                    </td>
                     <td>
                       <div className="row-actions">
                         <button className="mini-btn" onClick={() => handleCheckIn(record)}>Check in</button>
@@ -474,6 +511,9 @@ export function AppointmentsView() {
                 <select value={form.reminder} onChange={e => set('reminder', e.target.value)}>
                   {REMINDER_OPTIONS.map(r => <option key={r} value={r}>{r}</option>)}
                 </select>
+                {appts.filter(a => a.id === editingId).map(a => (
+                  <ReminderStatus key={a.id} state={reminderFor(a)} showNote />
+                ))}
               </div>
 
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 8 }}>

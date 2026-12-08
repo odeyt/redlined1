@@ -1,0 +1,42 @@
+name: Appointment Reminders
+
+# OFF BY DEFAULT. The schedule does nothing unless the repository variable
+# APPOINTMENT_REMINDERS_SCHEDULE_ENABLED is "true"; a run is a dry run unless
+# lib/appointmentReminders/config.ts passes; and only shops that switched
+# reminders on are emailed. See docs/appointment-reminders.md.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: appointment-reminders
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Appointment reminders
+    if: github.event_name == 'workflow_dispatch' || vars.APPOINTMENT_REMINDERS_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Send due reminders
+        run: npm run appointment-reminders:run
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          APPOINTMENT_REMINDERS_SENDING_ENABLED: ${{ vars.APPOINTMENT_REMINDERS_SENDING_ENABLED }}
+          APPOINTMENT_REMINDERS_FROM_ADDRESS: ${{ vars.APPOINTMENT_REMINDERS_FROM_ADDRESS }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
