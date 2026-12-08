@@ -31,6 +31,8 @@ export const SCOPE_LABELS: Record<string, string> = {
   'invoices:read': 'Read invoices and what has been paid',
   'invoices:write': 'Create and edit DRAFT invoices',
   'pdf:read': 'Download estimate and invoice PDFs',
+  'diagnostics:read': 'Read diagnostic scans',
+  'diagnostics:write': 'Record diagnostic scans',
 };
 
 const ACTION_LABELS: Record<string, string> = {
