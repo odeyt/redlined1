@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerDb, getAdminDb } from '@/lib/supabaseServer';
+import { getUserScopedDb, getAdminDb } from '@/lib/supabaseServer';
+import { readBearerToken, requireShopRole } from '@/lib/serverAuth';
 import { signStoredUrls } from '@/lib/storage/signServer';
 
 function generateToken(): string {
@@ -15,9 +16,11 @@ export async function POST(req: NextRequest) {
     const { inspectionId, shopId } = await req.json();
     if (!inspectionId || !shopId) return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
 
-    const authHeader = req.headers.get('authorization') ?? '';
-    const jwt = authHeader.replace('Bearer ', '').trim();
-    const db = await getServerDb(jwt || undefined);
+    // shopId is only the inspection's shop. Membership is checked against the
+    // user auth.getUser() resolved from the bearer token, not against the body.
+    const auth = await requireShopRole(req, shopId);
+    if (!auth.ok) return auth.response;
+    const db = getUserScopedDb(readBearerToken(req));
 
     const { data: ins, error } = await db
       .from('inspections')
@@ -35,7 +38,8 @@ export async function POST(req: NextRequest) {
     const { error: updErr } = await db
       .from('inspections')
       .update({ share_token: token })
-      .eq('id', inspectionId);
+      .eq('id', inspectionId)
+      .eq('shop_id', shopId);
     if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
 
     return NextResponse.json({ token });
@@ -44,7 +48,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// GET: fetch inspection by share token (public — no auth required)
+// GET: public share link. The customer has no session, so this stays on the
+// service role. The unguessable share_token is what authorizes the read;
+// minting that token is POST, which requires shop membership. Storage URLs
+// are signed with the service role because the visitor cannot sign them.
 export async function GET(req: NextRequest) {
   try {
     const token = req.nextUrl.searchParams.get('token');

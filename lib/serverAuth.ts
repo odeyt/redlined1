@@ -43,7 +43,7 @@ function badRequest(message = 'Bad request'): NextResponse {
   return NextResponse.json({ error: message }, { status: 400 });
 }
 
-function extractBearerToken(req: NextRequest): string {
+export function readBearerToken(req: NextRequest): string {
   const header = req.headers.get('authorization') ?? req.headers.get('Authorization') ?? '';
   return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 }
@@ -71,7 +71,7 @@ export async function requireShopRole(
     return { ok: false, response: badRequest('Missing or invalid shopId') };
   }
 
-  const token = extractBearerToken(req);
+  const token = readBearerToken(req);
   if (!token) {
     return { ok: false, response: unauthorized('Missing bearer token') };
   }

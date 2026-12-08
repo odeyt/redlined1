@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
-import { getServerDb } from '@/lib/supabaseServer';
+import { getUserScopedDb } from '@/lib/supabaseServer';
+import { readBearerToken, requireShopRole } from '@/lib/serverAuth';
 
 export async function POST(req: NextRequest) {
   try {
@@ -24,8 +25,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    const jwt = (req.headers.get('authorization') ?? '').replace('Bearer ', '').trim();
-    const db = await getServerDb(jwt || undefined);
+    // shopId and customerId are resource ids. The bearer token is verified
+    // with getUser(), and the customer row must belong to that shop.
+    const auth = await requireShopRole(req, shopId);
+    if (!auth.ok) return auth.response;
+    const db = getUserScopedDb(readBearerToken(req));
+
+    const { data: customer, error: customerErr } = await db
+      .from('customers')
+      .select('id, name, email')
+      .eq('id', customerId)
+      .eq('shop_id', shopId)
+      .maybeSingle();
+    if (customerErr) return NextResponse.json({ error: 'Database error' }, { status: 500 });
+    if (!customer) return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
+
+    const onFile = typeof customer.email === 'string' ? customer.email.trim() : '';
+    if (!onFile) {
+      return NextResponse.json({ error: 'No customer email on file' }, { status: 400 });
+    }
+    // The staff screen saves a new address onto the customer before calling
+    // this route, then sends that same address. Anything else is refused, so
+    // a member cannot redirect another shop's follow-up — or this customer's
+    // — to an address that is not on the record.
+    if (onFile.toLowerCase() !== email.trim().toLowerCase()) {
+      return NextResponse.json({ error: 'Recipient must be the customer email on file' }, { status: 400 });
+    }
 
     const { data: shop } = await db.from('shops').select('name').eq('id', shopId).single();
     const { data: settings } = await db.from('shop_settings').select('*').eq('shop_id', shopId).single();
@@ -34,7 +59,10 @@ export async function POST(req: NextRequest) {
     const shopAddress: string = settings?.address ?? '';
     const shopEmail: string = settings?.email ?? '';
 
-    const firstName = customerName.split(' ')[0];
+    const greetingName = (typeof customer.name === 'string' && customer.name.trim())
+      ? customer.name
+      : customerName;
+    const firstName = greetingName.split(' ')[0] || 'there';
 
     let subject: string;
     let html: string;
@@ -106,7 +134,7 @@ export async function POST(req: NextRequest) {
     const resend = new Resend(process.env.RESEND_API_KEY);
     const { error: emailErr } = await resend.emails.send({
       from: `${shopName} <noreply@redlined1.com>`,
-      to: email,
+      to: onFile,
       subject,
       html,
     });
@@ -118,7 +146,7 @@ export async function POST(req: NextRequest) {
       await db.from('customers').update({ follow_up: 'Follow-up sent just now' }).eq('id', customerId).eq('shop_id', shopId);
     }
 
-    return NextResponse.json({ success: true, sentTo: email });
+    return NextResponse.json({ success: true, sentTo: onFile });
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Unknown error' }, { status: 500 });
   }

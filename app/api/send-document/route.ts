@@ -5,7 +5,8 @@ import { Resend } from 'resend';
 // The PDF layout lives in lib/documents/pdf.ts so API v1 renders the same
 // document; moved verbatim, output unchanged.
 import { buildPdf, money } from '@/lib/documents/pdf';
-import { getServerDb, getAdminDb } from '@/lib/supabaseServer';
+import { getUserScopedDb } from '@/lib/supabaseServer';
+import { readBearerToken, requireShopRole } from '@/lib/serverAuth';
 // Totals as the staff screens compute them; see lib/documents/emailTotals.ts.
 import { estimateEmailTotals, invoiceEmailTotals } from '@/lib/documents/emailTotals';
 
@@ -26,8 +27,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    const jwt = (req.headers.get('authorization') ?? '').replace('Bearer ', '').trim();
-    const db = await getServerDb(jwt || undefined);
+    // shopId selects the document. It is not proof the caller works there.
+    // getUser() verifies the bearer token; shop_users must contain this user
+    // for that shop before any shop row is read. The document itself is then
+    // read with the user's token, so RLS applies on top of the shop_id filter.
+    const auth = await requireShopRole(req, shopId);
+    if (!auth.ok) return auth.response;
+    const db = getUserScopedDb(readBearerToken(req));
 
     /**
      * A document does not leave this shop without the shop's own identity on
@@ -109,28 +115,32 @@ export async function POST(req: NextRequest) {
       };
     }
 
-    // Optionally save email back to customer record.
-    // Use admin client (bypasses RLS) and filter by id only — shop_id on the
-    // customers row may differ between parent shop and location sub-shops.
+    // Optionally save the address onto the customer. This used to run as the
+    // service role and match by id alone, then by name with no shop filter,
+    // so a caller could rewrite a customer in another shop. The write is now
+    // the user's own client and is limited to this shop. A mirrored location
+    // whose customer row lives under the other shop_id is still saved by the
+    // staff screen, which updates through RLS when this user is a member there.
     let actualEmailSaved = false;
     if (saveEmail && customerId) {
       try {
-        const adminDb = getAdminDb();
-        const { data: updateData, error: saveErr } = await adminDb
+        const { data: updateData, error: saveErr } = await db
           .from('customers')
           .update({ email })
           .eq('id', customerId)
+          .eq('shop_id', shopId)
           .select('id');
         if (saveErr) {
           console.error('[send-document] save email error:', saveErr.message);
         } else if (!updateData || updateData.length === 0) {
           console.warn('[send-document] save email: no customer matched id', customerId, '— trying name fallback');
-          // Fallback: try matching by customer name from the document
+          // Fallback: same shop only. A name match must not cross shops.
           const name = docData.customerName;
           if (name) {
-            const { data: fallback, error: fbErr } = await adminDb
+            const { data: fallback, error: fbErr } = await db
               .from('customers')
               .update({ email })
+              .eq('shop_id', shopId)
               .ilike('name', name)
               .select('id');
             if (!fbErr && fallback && fallback.length > 0) {
@@ -217,6 +227,11 @@ export async function POST(req: NextRequest) {
 </div>
 </body></html>`;
 
+    // The destination is the address the staff typed. The estimate and invoice
+    // screens let them correct it or send a one-off copy; saving it onto the
+    // customer is optional. That is safe only because the document above was
+    // loaded for a shop this user belongs to. The address cannot select a
+    // different shop's document.
     const resend = new Resend(process.env.RESEND_API_KEY);
     const { error: emailErr } = await resend.emails.send({
       from: `${shopName} <noreply@redlined1.com>`,
