@@ -262,17 +262,17 @@ async function draftInvoiceForJob(job: JobCardFull): Promise<string> {
   const settings = await fetchShopSettings().catch(() => null);
   const laborRate = settings?.laborRate ?? SHOP_PRICING_DEFAULTS.laborRate;
 
-  const lines = [];
+  const lines: import('@/lib/domain/invoiceMath').InvoiceLine[] = [];
   if (job.laborHours > 0) {
     lines.push({
-      note: '', description: `Labor — ${job.serviceType || 'service'}`,
+      type: 'labor', note: '', description: `Labor — ${job.serviceType || 'service'}`,
       qty: job.laborHours, rate: laborRate,
     });
   }
   if (job.partsTotal > 0) {
     // Job cards carry a parts total, not itemised parts. Billing it as one
     // line is honest about that rather than inventing line items.
-    lines.push({ note: '', description: 'Parts', qty: 1, rate: job.partsTotal });
+    lines.push({ type: 'parts', note: '', description: 'Parts', qty: 1, rate: job.partsTotal });
   }
 
   const invNumber = await nextInvoiceNumber();

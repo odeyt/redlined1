@@ -16,6 +16,7 @@
  * they are outbound integrations, and whether an API-initiated change should
  * reach them is a separate decision (see docs/m13-api-readiness.md).
  */
+import type { LineType } from './lineType';
 import type { DomainDb, DomainDeps } from './db';
 import { writeAuditEvent, AUDIT, type AuditEntry } from './audit';
 import { requireCapability, type DomainContext } from './context';
@@ -44,6 +45,8 @@ export async function auditEstimate(db: DomainDb, context: DomainContext, entry:
 }
 
 export interface EstimateLine {
+  /** Carried to the invoice on conversion; see ./lineType. */
+  type?: LineType;
   note: string;
   description: string;
   laoDescription?: string;

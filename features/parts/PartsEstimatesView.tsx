@@ -796,6 +796,7 @@ export function PartsEstimatesView() {
         const laoName = await translateToLao(baseName);
         const laoDescription = laoName ? describeLine(laoName, item.unit) : '';
         return {
+          type: 'parts' as const,
           note: item.partNumber || '',
           description,
           ...(laoDescription ? { laoDescription } : {}),

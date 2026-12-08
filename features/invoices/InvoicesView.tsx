@@ -1,5 +1,6 @@
 'use client';
 
+import { LINE_TYPE_OPTIONS, asLineType } from '@/lib/domain/lineType';
 import { useEffect, useRef, useState } from 'react';
 import { CreatedByApiBadge } from '@/components/CreatedByApiBadge';
 import { useAlertFocus } from '@/lib/alerts/useAlertFocus';
@@ -55,8 +56,8 @@ const STATUS_COLORS: Record<string, string> = {
   Draft: '#888', Sent: '#2196f3', Paid: '#4caf50', Void: '#f44336',
 };
 
-type FormLine = { note: string; description: string; laoDescription: string; qty: string; cost: string; markup: string; rate: string; currency: string };
-const EMPTY_LINE: FormLine = { note: '', description: '', laoDescription: '', qty: '1', cost: '', markup: '0', rate: '0', currency: '' };
+type FormLine = { note: string; description: string; laoDescription: string; qty: string; cost: string; markup: string; rate: string; currency: string; type?: string };
+const EMPTY_LINE: FormLine = { type: '', note: '', description: '', laoDescription: '', qty: '1', cost: '', markup: '0', rate: '0', currency: '' };
 
 
 const EMPTY_FORM = {
@@ -514,7 +515,7 @@ export function InvoicesView() {
               const mk = l.markup ?? 0;
               costStr = String(+(l.rate / (1 + mk / 100)).toFixed(2));
             }
-            return { note: l.note || '', description: l.description || '', laoDescription: l.laoDescription || '', qty: String(l.qty), cost: costStr, markup: l.markup != null ? String(l.markup) : '0', rate: String(l.rate), currency: l.currency || '' };
+            return { type: l.type || '', note: l.note || '', description: l.description || '', laoDescription: l.laoDescription || '', qty: String(l.qty), cost: costStr, markup: l.markup != null ? String(l.markup) : '0', rate: String(l.rate), currency: l.currency || '' };
           })
         : [{ ...EMPTY_LINE }],
       discount: inv.discount,
@@ -606,7 +607,9 @@ export function InvoicesView() {
     const parsedLines: InvoiceLine[] = form.lines.map(l => {
       const cost = parseFloat(l.cost);
       const markup = parseFloat(l.markup);
+      const type = asLineType(l.type);
       return {
+        ...(type ? { type } : {}),
         note: l.note,
         description: l.description,
         ...(l.laoDescription ? { laoDescription: l.laoDescription } : {}),
@@ -1296,8 +1299,15 @@ export function InvoicesView() {
                             style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 14, padding: '1px 3px', lineHeight: 1 }}>✕</button>
                         </div>
                       </div>
-                      <input value={line.note} onChange={e => setLine(i, 'note', e.target.value)} placeholder="Note / ref # (optional)"
-                        style={{ marginTop: 3, border: '1px solid var(--line)', borderRadius: 4, padding: '3px 8px', fontSize: 10, background: 'var(--surface)', color: 'var(--muted)', width: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'block' }} />
+                      <div style={{ display: 'flex', gap: 4, marginTop: 3, width: 'calc(100% - 32px)' }}>
+                        <select aria-label="Line type" value={line.type ?? ''} onChange={e => setLine(i, 'type', e.target.value)}
+                          style={{ border: '1px solid var(--line)', borderRadius: 4, padding: '3px 4px', fontSize: 10, background: 'var(--surface)', color: line.type ? 'var(--text)' : 'var(--muted)' }}>
+                          <option value="">Type…</option>
+                          {LINE_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                        <input value={line.note} onChange={e => setLine(i, 'note', e.target.value)} placeholder="Note / ref # (optional)"
+                          style={{ flex: 1, minWidth: 0, border: '1px solid var(--line)', borderRadius: 4, padding: '3px 8px', fontSize: 10, background: 'var(--surface)', color: 'var(--muted)' }} />
+                      </div>
                     </div>
                   );
                 })}
@@ -1677,8 +1687,15 @@ export function InvoicesView() {
                             style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 14, padding: '1px 3px', lineHeight: 1 }}>✕</button>
                         </div>
                       </div>
-                      <input value={line.note} onChange={e => setLine(i, 'note', e.target.value)} placeholder="Note / ref # (optional)"
-                        style={{ marginTop: 3, border: '1px solid var(--line)', borderRadius: 4, padding: '3px 8px', fontSize: 10, background: 'var(--surface)', color: 'var(--muted)', width: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'block' }} />
+                      <div style={{ display: 'flex', gap: 4, marginTop: 3, width: 'calc(100% - 32px)' }}>
+                        <select aria-label="Line type" value={line.type ?? ''} onChange={e => setLine(i, 'type', e.target.value)}
+                          style={{ border: '1px solid var(--line)', borderRadius: 4, padding: '3px 4px', fontSize: 10, background: 'var(--surface)', color: line.type ? 'var(--text)' : 'var(--muted)' }}>
+                          <option value="">Type…</option>
+                          {LINE_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                        <input value={line.note} onChange={e => setLine(i, 'note', e.target.value)} placeholder="Note / ref # (optional)"
+                          style={{ flex: 1, minWidth: 0, border: '1px solid var(--line)', borderRadius: 4, padding: '3px 8px', fontSize: 10, background: 'var(--surface)', color: 'var(--muted)' }} />
+                      </div>
                     </div>
                   );
                 })}

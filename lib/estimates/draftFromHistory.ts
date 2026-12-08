@@ -10,6 +10,8 @@
  * Pure: rows in, suggestions out. The route reads the rows.
  */
 
+import { asLineType, type LineType } from '../domain/lineType';
+
 export interface PastLine {
   description?: string | null;
   laoDescription?: string | null;
@@ -19,6 +21,7 @@ export interface PastLine {
   markup?: number | string | null;
   currency?: string | null;
   note?: string | null;
+  type?: string | null;
 }
 
 export interface PastEstimate {
@@ -58,6 +61,8 @@ export interface SuggestedLine {
   currency: string;
   /** Part number, when the past line had one. */
   note: string;
+  /** The past line's parts/labor type, when it had one. */
+  type?: LineType;
   /** How many of the matched estimates had this line. */
   seenIn: number;
   /** Estimate numbers it came from, most recent first. */
@@ -208,6 +213,7 @@ export function draftFromHistory(query: DraftQuery, estimates: readonly PastEsti
           markup: num(l?.markup),
           currency: ((l?.currency || e.currency || 'USD') as string).toUpperCase(),
           note: (l?.note ?? '').trim(),
+          ...(asLineType(l?.type) ? { type: asLineType(l?.type) } : {}),
           seenIn: 1,
           sources: [number],
         },
