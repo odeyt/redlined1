@@ -6,6 +6,8 @@ import { Panel } from '@/components/Panel';
 import { fetchShopSettings } from '@/services/shopSettingsService';
 import { getShopId, getReportShopIds } from '@/lib/shopStore';
 import { useShop, type Shop } from '@/lib/useShop';
+import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
+import { StaffProductionReport } from './StaffProductionReport';
 import { updateVehicleServiceRecord } from '@/services/vehicleService';
 import { fetchCompletedWork } from '@/services/completedWorkService';
 import { vehicleKeys, normKey } from '@/lib/vehicles/completedWork';
@@ -517,11 +519,13 @@ export function ReportsView() {
   const [jobFilter, setJobFilter] = useState<'all' | 'complete' | 'open' | 'invoiced'>('all');
   const [jobPeriod, setJobPeriod] = useState<'week' | 'month' | 'quarter' | 'year' | 'all' | 'custom'>('month');
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'revenue' | 'repairs' | 'payments' | 'customers' | 'intake' | 'salestax' | 'technicians' | 'completion'>('completion');
+  const [activeTab, setActiveTab] = useState<'overview' | 'revenue' | 'repairs' | 'payments' | 'customers' | 'intake' | 'salestax' | 'technicians' | 'staff' | 'completion'>('completion');
   const [shopName, setShopName] = useState('RedlineD1');
   const [toast, setToast] = useState('');
   const [enableTechnicianReport, setEnableTechnicianReport] = useState(true);
   const [enableJobCompletionReport, setEnableJobCompletionReport] = useState(true);
+  // Reports → Staff Production (per-technician output for the period). Default OFF.
+  const staffProductionEnabled = useFeatureFlag('staff_production_report');
 
   // Month/year filter for completion tab
   const now = new Date();
@@ -1152,6 +1156,7 @@ export function ReportsView() {
     { id: 'intake', label: '🚗 Vehicle Intake' },
     { id: 'salestax', label: '🧾 Sales Tax' },
     ...(enableTechnicianReport ? [{ id: 'technicians' as const, label: '👨‍🔧 Technicians' }] : []),
+    ...(staffProductionEnabled ? [{ id: 'staff' as const, label: '🏆 Staff Production' }] : []),
     ...(enableJobCompletionReport ? [{ id: 'completion' as const, label: '✅ Job Completion' }] : []),
   ];
 
@@ -1855,6 +1860,10 @@ export function ReportsView() {
           </>
         );
       })()}
+
+      {activeTab === 'staff' && staffProductionEnabled && (
+        <StaffProductionReport shopId={reportShopId} month={filterMonth} year={filterYear} shopName={shopName} />
+      )}
 
       {activeTab === 'technicians' && (
         <>
