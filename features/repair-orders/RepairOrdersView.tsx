@@ -32,6 +32,7 @@ import { seedLaborGuide } from '@/services/laborGuideService';
 import { confirmOnline } from '@/lib/useOnline';
 import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
 import { takePendingRepairOrder } from '@/lib/intake/openRecord';
+import { closeJobCardForRepairOrder, syncJobCardTechnicians, RO_CLOSES_JOB_CARD_FLAG } from '@/services/jobCardRoLink';
 import { isActiveRepairOrderStatus } from '@/lib/intake/intentIntake';
 import { PhotoGalleryModal } from '@/components/PhotoGalleryModal';
 import { fetchEntityImages, uploadEntityImage, deleteEntityImage, saveEntityImageOrder } from '@/services/entityImageService';
@@ -367,6 +368,8 @@ export function RepairOrdersView() {
   const { role, currentShop, shopId } = useShop();
   const isTech = role === 'technician';
   const intentIntake = useFeatureFlag('intent_intake');
+  // Finishing an RO closes its job card; RO technicians copy to it. Default OFF.
+  const roClosesJobCard = useFeatureFlag(RO_CLOSES_JOB_CARD_FLAG);
   // Colour each vehicle by the month it came in (RO opened date). Default OFF.
   const intakeColors = useFeatureFlag('intake_month_colors');
 
@@ -516,6 +519,37 @@ export function RepairOrdersView() {
 
   function notify(msg: string) { setToast(msg); setTimeout(() => setToast(''), 3500); }
 
+  /**
+   * With ro_closes_job_card on, a completed RO closes its job card (linking
+   * this RO's invoice, drafting none). Returns a line for the toast. Never
+   * throws: the RO is complete whatever happens to the job card.
+   */
+  async function closeLinkedJobCard(ro: RepairOrder, invoiceNumber: string): Promise<string> {
+    if (!roClosesJobCard || !ro.jobCardId) return '';
+    try {
+      const closedId = await closeJobCardForRepairOrder({ ...ro, status: 'Complete', invoiceNumber: invoiceNumber || '' });
+      return closedId ? ` Job card ${closedId} closed.` : '';
+    } catch (e: unknown) {
+      try {
+        const { logger } = await import('@/lib/logger');
+        logger.error('repair-orders.closeLinkedJobCard failed', e, { roNumber: ro.roNumber, jobCardId: ro.jobCardId });
+      } catch { /* reporting must not mask the original failure */ }
+      return ` (Job card ${ro.jobCardId} is still open — close it from Job Cards.)`;
+    }
+  }
+
+  /** With ro_closes_job_card on, the RO's technicians become the job card's. Never throws. */
+  async function syncTechsToJobCard(jobCardId: string, technician: string) {
+    if (!roClosesJobCard || !jobCardId) return;
+    try { await syncJobCardTechnicians(jobCardId, technician); }
+    catch (e: unknown) {
+      try {
+        const { logger } = await import('@/lib/logger');
+        logger.error('repair-orders.syncTechsToJobCard failed', e, { jobCardId });
+      } catch { /* reporting must not mask the original failure */ }
+    }
+  }
+
   async function handleAddCustomer(name: string) {
     if (!name || addingCustomer) return;
     setAddingCustomer(true);
@@ -612,12 +646,14 @@ export function RepairOrdersView() {
       const saveData = { ...form, parts: roParts, workLines: roWorkLines, partsTotal: computedPartsTotal };
       if (editingId) {
         await updateRepairOrder(editingId, saveData);
+        await syncTechsToJobCard(saveData.jobCardId || selected?.jobCardId || '', saveData.technician);
         const updated: RepairOrder = { ...selected!, ...saveData, id: editingId, createdAt: selected?.createdAt ?? '' };
         setOrders(prev => prev.map(r => r.id === editingId ? updated : r));
         setSelected(updated);
         notify(`${form.roNumber} updated.`);
       } else {
         const saved = await createRepairOrder(saveData);
+        await syncTechsToJobCard(saved.jobCardId, saved.technician);
         setOrders(prev => [saved, ...prev]);
         setSelected(saved);
         notify(`${saved.roNumber} created.`);
@@ -700,18 +736,19 @@ export function RepairOrdersView() {
         }
       }
 
+      const jcLine = await closeLinkedJobCard({ ...ro, notes }, invNumber);
       const updated = { ...ro, status: 'Complete', notes, closedDate, invoiceNumber: invNumber };
       setOrders(prev => prev.map(r => r.id === ro.id ? updated : r));
       setSelected(updated);
       if (invoiceError) {
-        setError(`${ro.roNumber} is signed off and Complete, but the draft invoice could not be created: ${invoiceError}. Use "Convert to invoice" to raise it.`);
+        setError(`${ro.roNumber} is signed off and Complete, but the draft invoice could not be created: ${invoiceError}. Use "Convert to invoice" to raise it.${jcLine}`);
       } else if (!invNumber && !canInvoice) {
         // Not an error. The sign-off is the thing that was asked for and it
         // worked; invoicing is withheld from this role at this shop, which is
         // a setting somebody chose, not a fault to report in red.
         notify(
           `✓ QA signed off by ${advisorName}. ${ro.roNumber} marked Complete.`
-          + ' Invoicing is not enabled for your role — an owner can raise it.',
+          + ' Invoicing is not enabled for your role — an owner can raise it.' + jcLine,
         );
       } else {
         // Deliberately not a confirm: sign-off must never be blocked or lost,
@@ -720,7 +757,7 @@ export function RepairOrdersView() {
         // need a quantity while the advisor is still here.
         const missing = unquantifiedWork(ro);
         notify(
-          `✓ QA signed off by ${advisorName}. ${ro.roNumber} marked Complete — draft invoice ${invNumber} created.`
+          `✓ QA signed off by ${advisorName}. ${ro.roNumber} marked Complete — draft invoice ${invNumber} created.${jcLine}`
           + (missing.length
             ? ` ⚠ Add quantities before sending — ${missing.join('; ')}.`
             : ''),
@@ -942,10 +979,11 @@ export function RepairOrdersView() {
       // completed by this action is stamped now.
       const closedDate = completionDate(ro.status, ro.closedDate);
       await updateRepairOrder(ro.id, { status: 'Complete', invoiceNumber: invNumber, closedDate });
+      const jcLine = await closeLinkedJobCard(ro, invNumber);
       const updated = { ...ro, status: 'Complete', invoiceNumber: invNumber, closedDate };
       setOrders(prev => prev.map(r => r.id === ro.id ? updated : r));
       setSelected(updated);
-      notify(`${ro.roNumber} → ${invNumber} created. Opening Invoices…`);
+      notify(`${ro.roNumber} → ${invNumber} created.${jcLine} Opening Invoices…`);
       setTimeout(() => dispatch({ type: 'SET_MODULE', module: 'invoices' }), 800);
     } catch (e: unknown) { setError('Convert failed: ' + (e instanceof Error ? e.message : '')); }
   }

@@ -295,7 +295,22 @@ async function draftInvoiceForJob(job: JobCardFull): Promise<string> {
   return invNumber;
 }
 
-export async function closeJob(job: JobCardFull): Promise<{ invoiceNumber: string | null; invoiceError: string | null }> {
+export interface CloseJobOptions {
+  /**
+   * Draft an invoice from the job card when it has none. Default true.
+   *
+   * False when the job's repair order is where it is billed (the RO's own QA
+   * sign-off or "Convert to invoice" raises that invoice). Drafting here as
+   * well would bill the same job twice. See services/jobCardRoLink.ts.
+   */
+  draftInvoice?: boolean;
+}
+
+export async function closeJob(
+  job: JobCardFull,
+  options: CloseJobOptions = {},
+): Promise<{ invoiceNumber: string | null; invoiceError: string | null }> {
+  const draftInvoice = options.draftInvoice ?? true;
   const closedDate = new Date().toISOString();
 
   // The archive row belongs to the job's own shop, not whichever location the
@@ -337,7 +352,7 @@ export async function closeJob(job: JobCardFull): Promise<{ invoiceNumber: strin
   // Drafting first would risk an invoice for a job that never closed.
   let invoiceNumber: string | null = job.invoice || null;
   let invoiceError: string | null = null;
-  if (!invoiceNumber) {
+  if (!invoiceNumber && draftInvoice) {
     try {
       invoiceNumber = await draftInvoiceForJob(job);
       // Link it back, so the archive row says what was billed for this job.

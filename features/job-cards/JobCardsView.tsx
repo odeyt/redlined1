@@ -19,6 +19,8 @@ import {
   fetchJobCards, fetchClosedJobs, createJobCard,
   updateJobCard, closeJob, deleteJobCard, type JobCardFull,
 } from '@/services/jobCardService';
+import { fetchRepairOrders } from '@/services/repairOrderService';
+import { closePlanForJobCard, jobCardsWithFinishedRos, jobForClose, RO_CLOSES_JOB_CARD_FLAG } from '@/services/jobCardRoLink';
 import { createJobCardFollowOns } from '@/services/jobCardFollowOnService';
 import { fetchCustomerNames, fetchVehicles } from '@/services/vehicleService';
 import { fetchCustomers } from '@/services/customerService';
@@ -341,6 +343,9 @@ export function JobCardsView() {
   }, [openNewJobCard]);
   const [jobs, setJobs] = useState<JobCardFull[]>([]);
   const [closedJobs, setClosedJobs] = useState<JobCardFull[]>([]);
+  // The RO is the record of the work: finishing it closes the job card. Default OFF.
+  const roClosesJobCard = useFeatureFlag(RO_CLOSES_JOB_CARD_FLAG);
+  const [cleaning, setCleaning] = useState(false);
   const [customers, setCustomers] = useState<{ id: string; name: string }[]>([]);
   const [fullCustomers, setFullCustomers] = useState<Customer[]>([]);
   const [allVehicles, setAllVehicles] = useState<(Vehicle & { id: string })[]>([]);
@@ -683,9 +688,14 @@ export function JobCardsView() {
   async function handleClose(job: JobCardFull) {
     if (!confirm(`Close ${job.id} and move to closed archive?`)) return;
     try {
-      const { invoiceNumber, invoiceError } = await closeJob(job);
+      // With ro_closes_job_card on, a job that has a repair order is billed
+      // through that RO: its invoice is linked and no second one is drafted.
+      const plan = roClosesJobCard
+        ? await closePlanForJobCard(job)
+        : { job, draftInvoice: true, roNumber: null as string | null, roInvoice: null as string | null };
+      const { invoiceNumber, invoiceError } = await closeJob(plan.job, { draftInvoice: plan.draftInvoice });
       setJobs(prev => prev.filter(j => j.id !== job.id));
-      setClosedJobs(prev => [{ ...job, status: 'Closed', invoice: invoiceNumber ?? job.invoice, closedDate: new Date().toISOString() }, ...prev]);
+      setClosedJobs(prev => [{ ...plan.job, status: 'Closed', invoice: invoiceNumber ?? plan.job.invoice, closedDate: new Date().toISOString() }, ...prev]);
       if (invoiceError) {
         // The job is closed either way. Saying so, and naming the billing
         // problem separately, beats a message that implies neither happened.
@@ -693,7 +703,9 @@ export function JobCardsView() {
       }
       // The invoice is named in the closing toasts below rather than its own,
       // which the maintenance-schedule toast would immediately overwrite.
-      const invLine = invoiceNumber ? ` Draft invoice ${invoiceNumber} created.` : '';
+      const invLine = plan.draftInvoice
+        ? (invoiceNumber ? ` Draft invoice ${invoiceNumber} created.` : '')
+        : (invoiceNumber ? ` Invoice ${invoiceNumber} from ${plan.roNumber} linked.` : ` Bill it from ${plan.roNumber}.`);
 
       // Auto-create maintenance schedule based on OEM intervals
       const [intervalMiles, intervalDays] = getIntervals(job.serviceType);
@@ -723,6 +735,40 @@ export function JobCardsView() {
         notify(`${job.id} closed and archived.${invLine} (Maintenance schedule skipped — check Supabase.)`);
       }
     } catch (err: unknown) { setError('Close failed: ' + (err instanceof Error ? err.message : '')); }
+  }
+
+  /**
+   * Close every open job card whose repair order is already Complete or
+   * Closed — the ones left behind before ro_closes_job_card. Each links its
+   * RO's invoice; none drafts a new one. Owner/staff confirm the list first.
+   */
+  async function handleCloseFinished() {
+    setCleaning(true);
+    try {
+      const stale = jobCardsWithFinishedRos(jobs, await fetchRepairOrders());
+      if (stale.length === 0) { notify('No open job cards have a finished repair order.'); return; }
+      const list = stale.slice(0, 15).map(({ job, ro }) => `  • ${job.id} — ${job.vehicle} (${ro.roNumber} ${ro.status})`).join('\n');
+      const more = stale.length > 15 ? `\n  …and ${stale.length - 15} more` : '';
+      if (!confirm(
+        `${stale.length} open job card${stale.length === 1 ? ' has a repair order that is' : 's have a repair order that is'} already Complete or Closed:\n\n${list}${more}\n\n`
+        + 'Close them and move them to the closed archive? Each links its RO\'s invoice; no new invoices are drafted.',
+      )) return;
+      let closed = 0;
+      const failed: string[] = [];
+      for (const { job, ro } of stale) {
+        try { await closeJob(jobForClose(job, ro), { draftInvoice: false }); closed += 1; }
+        catch { failed.push(job.id); }
+      }
+      const [open, done] = await Promise.all([fetchJobCards(), fetchClosedJobs()]);
+      setJobs(open);
+      setClosedJobs(done);
+      if (failed.length) setError(`Closed ${closed} job card${closed === 1 ? '' : 's'}; could not close ${failed.join(', ')}. Try those again.`);
+      else notify(`Closed ${closed} job card${closed === 1 ? '' : 's'} whose repair order was finished.`);
+    } catch (err: unknown) {
+      setError('Clean-up failed: ' + (err instanceof Error ? err.message : '') + ' Nothing else was changed.');
+    } finally {
+      setCleaning(false);
+    }
   }
 
   async function handleDelete(id: string) {
@@ -1074,6 +1120,14 @@ export function JobCardsView() {
             {!loading && jobs.length === 0 && <p style={{ color: 'var(--muted)' }}>No active jobs. Create one above.</p>}
             {!loading && jobs.length > 0 && filteredJobs.length === 0 && (
               <p style={{ color: 'var(--muted)' }}>No jobs match this filter. <button onClick={() => { setFilterService(''); setFilterStatus(''); }} style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }}>Clear filter</button></p>
+            )}
+            {roClosesJobCard && jobs.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
+                <button className="btn" onClick={handleCloseFinished} disabled={cleaning}
+                  title="Close the open job cards whose repair order is already Complete or Closed. Links each RO's invoice; drafts none.">
+                  {cleaning ? 'Checking repair orders…' : '🧹 Close job cards with finished ROs'}
+                </button>
+              </div>
             )}
             {intakeColors && filteredJobs.length > 0 && (
               <div style={{ marginBottom: 10 }}>

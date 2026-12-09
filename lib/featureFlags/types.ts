@@ -102,4 +102,6 @@ export type KnownFlagKey =
   // Colour-code vehicles by intake month on Repair Orders + Job Cards (display only) — default OFF
   | 'intake_month_colors'
   // Reports → Staff Production: per-technician output for a period (read-only) — default OFF
-  | 'staff_production_report';
+  | 'staff_production_report'
+  // Finishing a repair order closes its job card; RO technicians copy to the job card — default OFF
+  | 'ro_closes_job_card';
