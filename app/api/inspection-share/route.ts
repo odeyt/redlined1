@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerDb, getAdminDb } from '@/lib/supabaseServer';
+import { getUserScopedDb, getServiceRoleDb } from '@/lib/supabaseServer';
+import { readBearerToken, requireShopRole } from '@/lib/serverAuth';
 import { signStoredUrls } from '@/lib/storage/signServer';
 
 function generateToken(): string {
@@ -15,9 +16,17 @@ export async function POST(req: NextRequest) {
     const { inspectionId, shopId } = await req.json();
     if (!inspectionId || !shopId) return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
 
-    const authHeader = req.headers.get('authorization') ?? '';
-    const jwt = authHeader.replace('Bearer ', '').trim();
-    const db = await getServerDb(jwt || undefined);
+    // shopId is only the inspection's shop. Membership is checked against the
+    // user auth.getUser() resolved from the bearer token, not against the body.
+    // The read and the token write then run as that user, so row-level security
+    // applies even though the service-role key is what verified the token.
+    if (!getServiceRoleDb()) {
+      console.error('[inspection-share] SUPABASE_SERVICE_ROLE_KEY is not set; refusing to mint a share link');
+      return NextResponse.json({ error: 'Inspection sharing is temporarily unavailable.' }, { status: 503 });
+    }
+    const auth = await requireShopRole(req, shopId);
+    if (!auth.ok) return auth.response;
+    const db = getUserScopedDb(readBearerToken(req));
 
     const { data: ins, error } = await db
       .from('inspections')
@@ -35,7 +44,8 @@ export async function POST(req: NextRequest) {
     const { error: updErr } = await db
       .from('inspections')
       .update({ share_token: token })
-      .eq('id', inspectionId);
+      .eq('id', inspectionId)
+      .eq('shop_id', shopId);
     if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
 
     return NextResponse.json({ token });
@@ -44,13 +54,21 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// GET: fetch inspection by share token (public — no auth required)
+// GET: public share link. The customer has no session. The unguessable
+// share_token is what authorizes this one row. In production the service-role
+// key is set, so this bypasses RLS and still returns that row after the anon
+// policy is removed. Without the key this refuses: it does not query as anon,
+// because that role can no longer read inspections.
 export async function GET(req: NextRequest) {
   try {
     const token = req.nextUrl.searchParams.get('token');
     if (!token) return NextResponse.json({ error: 'Missing token' }, { status: 400 });
 
-    const db = getAdminDb();
+    const db = getServiceRoleDb();
+    if (!db) {
+      console.error('[inspection-share] SUPABASE_SERVICE_ROLE_KEY is not set; refusing to read inspections as anon');
+      return NextResponse.json({ error: 'Inspection report is temporarily unavailable.' }, { status: 503 });
+    }
     const { data: ins, error } = await db
       .from('inspections')
       .select('*')

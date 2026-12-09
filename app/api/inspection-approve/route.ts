@@ -1,12 +1,13 @@
-import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
+import { getServiceRoleDb } from '@/lib/supabaseServer';
 
-function getAdmin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } },
-  );
+function unavailable() {
+  // The customer has no session. Approval reads and writes by share token with
+  // the service role, which bypasses RLS. Without that key this used to build
+  // a client from an empty key and throw. It now refuses, and it does not
+  // fall back to the anon key: that role cannot read inspections.
+  console.error('[inspection-approve] SUPABASE_SERVICE_ROLE_KEY is not set; refusing to use the anon key');
+  return NextResponse.json({ error: 'Inspection report is temporarily unavailable.' }, { status: 503 });
 }
 
 // POST: customer submits approval decision via share token (public — no auth)
@@ -18,7 +19,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Token and name are required.' }, { status: 400 });
     }
 
-    const { data: ins, error } = await getAdmin()
+    const db = getServiceRoleDb();
+    if (!db) return unavailable();
+
+    const { data: ins, error } = await db
       .from('inspections')
       .select('id, status, customer_approval')
       .eq('share_token', token)
@@ -48,7 +52,7 @@ export async function POST(req: NextRequest) {
       decision === 'partial'  ? 'Partially Approved' :
                                 'Customer Declined';
 
-    await getAdmin().from('inspections').update({
+    await db.from('inspections').update({
       customer_approval: approval,
       status: newStatus,
     }).eq('id', ins.id);
@@ -65,7 +69,10 @@ export async function GET(req: NextRequest) {
     const token = req.nextUrl.searchParams.get('token');
     if (!token) return NextResponse.json({ error: 'Missing token' }, { status: 400 });
 
-    const { data: ins, error } = await getAdmin()
+    const db = getServiceRoleDb();
+    if (!db) return unavailable();
+
+    const { data: ins, error } = await db
       .from('inspections')
       .select('customer_approval, status')
       .eq('share_token', token)

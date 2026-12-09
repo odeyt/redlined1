@@ -47,7 +47,8 @@
     "test:db:technician-sync": "node tests/db/run-technician-sync-tests.mjs",
     "test:db:portal-tokens": "node tests/db/run-portal-tokens-db-tests.mjs",
     "test:db:shop-merge": "node tests/db/run-shop-merge-db-tests.mjs",
-    "test:db:whatsapp": "node tests/db/run-whatsapp-db-tests.mjs"
+    "test:db:whatsapp": "node tests/db/run-whatsapp-db-tests.mjs",
+    "test:db:inspection-share": "node tests/db/run-inspection-share-rls-tests.mjs"
   },
   "dependencies": {
     "@sentry/nextjs": "^10.63.0",

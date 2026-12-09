@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
-import { getServerDb } from '@/lib/supabaseServer';
+import { getUserScopedDb, getServiceRoleDb } from '@/lib/supabaseServer';
+import { readBearerToken, requireShopRole } from '@/lib/serverAuth';
 import { signStoredUrls, EMAIL_LINK_TTL_SECONDS } from '@/lib/storage/signServer';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -18,11 +19,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing inspectionId or shopId' }, { status: 400 });
     }
 
-    const jwt = (req.headers.get('authorization') ?? '').replace('Bearer ', '').trim();
-    const admin = await getServerDb(jwt || undefined);
+    // The report, including the VIN, is emailed to the address stored on the
+    // inspection. The caller does not choose the recipient or the shop: they
+    // must be a member of shopId, and the read runs as that user.
+    if (!getServiceRoleDb()) {
+      console.error('[inspection-email] SUPABASE_SERVICE_ROLE_KEY is not set; refusing to email a report');
+      return NextResponse.json({ error: 'Inspection sharing is temporarily unavailable.' }, { status: 503 });
+    }
+    const auth = await requireShopRole(req, shopId);
+    if (!auth.ok) return auth.response;
+    const db = getUserScopedDb(readBearerToken(req));
 
     // Fetch inspection
-    const { data: ins, error: insErr } = await admin
+    const { data: ins, error: insErr } = await db
       .from('inspections')
       .select('*')
       .eq('id', inspectionId)
@@ -34,8 +43,8 @@ export async function POST(req: NextRequest) {
     if (!customerEmail) return NextResponse.json({ error: 'No customer email on file' }, { status: 400 });
 
     // Fetch shop settings for branding
-    const { data: shop } = await admin.from('shops').select('name').eq('id', shopId).single();
-    const { data: settings } = await admin.from('shop_settings').select('*').eq('shop_id', shopId).single();
+    const { data: shop } = await db.from('shops').select('name').eq('id', shopId).single();
+    const { data: settings } = await db.from('shop_settings').select('*').eq('shop_id', shopId).single();
     const shopName = shop?.name ?? 'My Shop';
     const phone = settings?.phone ?? '';
     const address = settings?.address ?? '';
