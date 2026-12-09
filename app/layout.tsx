@@ -113,7 +113,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());
-            gtag('config', '${GA_ID}', { page_path: window.location.pathname });
+            // An appointment link's path is its secret; keep it out of analytics.
+            if (!window.location.pathname.startsWith('/appointment/')) {
+              gtag('config', '${GA_ID}', { page_path: window.location.pathname });
+            }
           `}
         </Script>
         {/* Registration moved out of an inline script so the worker can be

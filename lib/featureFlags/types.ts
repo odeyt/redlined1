@@ -101,6 +101,8 @@ export type KnownFlagKey =
   | 'estimate_drafting'
   // Colour-code vehicles by intake month on Repair Orders + Job Cards (display only) — default OFF
   | 'intake_month_colors'
+  // Appointment reminder emails with customer confirmation — default OFF; pilot shop only
+  | 'appointment_reminders'
   // Reports → Staff Production: per-technician output for a period (read-only) — default OFF
   | 'staff_production_report'
   // Finishing a repair order closes its job card; RO technicians copy to the job card — default OFF

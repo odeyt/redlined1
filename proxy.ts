@@ -67,8 +67,14 @@ const PUBLIC_PATHS = [
 const PORTAL_PAGE = /^\/portal\/[^/]+\/?$/;
 const PORTAL_API = '/api/portal/estimate-action';
 
+// The appointment reminder link: the same kind of signed-out, token-bearing
+// page (lib/appointmentReminders/response.ts), matched just as narrowly.
+const APPOINTMENT_PAGE = /^\/appointment\/[^/]+\/?$/;
+const APPOINTMENT_API = '/api/appointment-response';
+
 export function isCustomerPortalPath(pathname: string): boolean {
-  return PORTAL_PAGE.test(pathname) || pathname === PORTAL_API;
+  return PORTAL_PAGE.test(pathname) || pathname === PORTAL_API
+    || APPOINTMENT_PAGE.test(pathname) || pathname === APPOINTMENT_API;
 }
 
 /** Token-bearing, per-customer responses: never cached, never leaked onward. */
