@@ -847,8 +847,8 @@ export function RepairOrdersView() {
     // below, which passes the 0 through. Both now carry what the order
     // actually says, and the invoice editor flags a priced line with no
     // quantity rather than quietly inventing one.
-    const laborLine = { note: ro.roNumber, description: `Labor — ${ro.correction || ro.concern || 'Repair'}`, qty: ro.laborHours, rate: ro.laborRate || 0 };
-    const partLines = chosenParts.map(p => ({ note: p.partNumber, description: p.description, qty: p.qty, rate: p.unitCost, currency: p.currency !== ro.currency ? p.currency : '' }));
+    const laborLine = { type: 'labor' as const, note: ro.roNumber, description: `Labor — ${ro.correction || ro.concern || 'Repair'}`, qty: ro.laborHours, rate: ro.laborRate || 0 };
+    const partLines = chosenParts.map(p => ({ type: 'parts' as const, note: p.partNumber, description: p.description, qty: p.qty, rate: p.unitCost, currency: p.currency !== ro.currency ? p.currency : '' }));
     const allLines = [laborLine, ...partLines].filter(l => l.description);
     try {
       if (target === 'invoice') {
@@ -926,10 +926,10 @@ export function RepairOrdersView() {
       repairOrderId: ro.id,
       status: 'Draft',
       lines: [
-        { note: ro.roNumber, description: `Labor — ${ro.correction || ro.concern}`, qty: ro.laborHours, rate: ro.laborRate },
+        { type: 'labor' as const, note: ro.roNumber, description: `Labor — ${ro.correction || ro.concern}`, qty: ro.laborHours, rate: ro.laborRate },
         ...(ro.parts.length > 0
-          ? ro.parts.map(p => ({ note: p.partNumber || '', description: `${p.description}${p.partNumber ? ` (${p.partNumber})` : ''}`, qty: p.qty, rate: p.unitCost }))
-          : ro.partsTotal > 0 ? [{ note: '', description: 'Parts', qty: 1, rate: ro.partsTotal }] : []),
+          ? ro.parts.map(p => ({ type: 'parts' as const, note: p.partNumber || '', description: `${p.description}${p.partNumber ? ` (${p.partNumber})` : ''}`, qty: p.qty, rate: p.unitCost }))
+          : ro.partsTotal > 0 ? [{ type: 'parts' as const, note: '', description: 'Parts', qty: 1, rate: ro.partsTotal }] : []),
       ],
       discount: 0,
       shopSupplies: 0,

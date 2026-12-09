@@ -20,6 +20,7 @@ import { repairOrderValue, sumRoValues } from '@/lib/reports/roValue';
 import {
   INVOICE_REPORT_COLUMNS, averagePaymentByCurrency, currenciesIn, hasMoney, sumInvoices, sumPayments,
 } from '@/lib/reports/invoiceMoney';
+import { SalesTaxReport } from './SalesTaxReport';
 
 // ── Customer detail row (searchable customer report) ──────────
 interface CustVehicle { id: string; label: string; status: string; }
@@ -518,7 +519,7 @@ export function ReportsView() {
   const [jobFilter, setJobFilter] = useState<'all' | 'complete' | 'open' | 'invoiced'>('all');
   const [jobPeriod, setJobPeriod] = useState<'week' | 'month' | 'quarter' | 'year' | 'all' | 'custom'>('month');
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'revenue' | 'repairs' | 'payments' | 'customers' | 'intake' | 'technicians' | 'staff' | 'completion'>('completion');
+  const [activeTab, setActiveTab] = useState<'overview' | 'revenue' | 'repairs' | 'payments' | 'customers' | 'intake' | 'salestax' | 'technicians' | 'staff' | 'completion'>('completion');
   const [shopName, setShopName] = useState('RedlineD1');
   const [toast, setToast] = useState('');
   const [enableTechnicianReport, setEnableTechnicianReport] = useState(true);
@@ -1153,6 +1154,7 @@ export function ReportsView() {
     { id: 'payments', label: '💳 Payments' },
     { id: 'customers', label: '👥 Customers' },
     { id: 'intake', label: '🚗 Vehicle Intake' },
+    { id: 'salestax', label: '🧾 Sales Tax' },
     ...(enableTechnicianReport ? [{ id: 'technicians' as const, label: '👨‍🔧 Technicians' }] : []),
     ...(staffProductionEnabled ? [{ id: 'staff' as const, label: '🏆 Staff Production' }] : []),
     ...(enableJobCompletionReport ? [{ id: 'completion' as const, label: '✅ Job Completion' }] : []),
@@ -1200,6 +1202,7 @@ export function ReportsView() {
           </select>
         </div>
 
+        {activeTab !== 'salestax' && (<>
         <div style={{ width: 1, height: 28, background: 'var(--line)' }} />
 
         {/* Month picker */}
@@ -1231,6 +1234,7 @@ export function ReportsView() {
             🔍 Search
           </button>
         </div>
+        </>)}
       </div>
 
       {/* Tab bar */}
@@ -1242,6 +1246,14 @@ export function ReportsView() {
           </button>
         ))}
       </div>
+
+      {/* ── SALES TAX ── */}
+      {activeTab === 'salestax' && (
+        <SalesTaxReport
+          shopId={reportShopId}
+          shopName={shops.find((s: Shop) => s.id === reportShopId)?.name ?? shopName}
+        />
+      )}
 
       {/* ── OVERVIEW ── */}
       {activeTab === 'overview' && (

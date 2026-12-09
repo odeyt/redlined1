@@ -13,7 +13,11 @@
  * entirely in one foreign currency. Changing any of that changes what
  * customers are billed.
  */
+import type { LineType } from './lineType';
+
 export interface InvoiceLine {
+  /** Absent on lines nobody has classified; see ./lineType. */
+  type?: LineType;
   note: string;
   description: string;
   laoDescription?: string;

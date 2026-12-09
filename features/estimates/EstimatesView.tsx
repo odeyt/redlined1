@@ -1,5 +1,7 @@
 'use client';
 
+import { toFormLine, type FormLine } from '@/lib/estimates/formLine';
+import { LINE_TYPE_OPTIONS, asLineType } from '@/lib/domain/lineType';
 import { useEffect, useRef, useState } from 'react';
 import { CreatedByApiBadge } from '@/components/CreatedByApiBadge';
 import { createPortal } from 'react-dom';
@@ -24,7 +26,7 @@ import { PartsSearchLauncher } from './PartsSearchLauncher';
 import { DraftFromHistoryLauncher } from './DraftFromHistoryLauncher';
 import type { SuggestedLine } from '@/lib/estimates/draftFromHistory';
 import type { AddPartPayload } from './PartsSearchModal';
-import { buildEstimateLineFromPart, type PartsSourceSnapshot } from '@/lib/parts/snapshot';
+import { buildEstimateLineFromPart } from '@/lib/parts/snapshot';
 import { fetchJobCards, type JobCardFull } from '@/services/jobCardService';
 import type { Vehicle } from '@/lib/types';
 import { fetchShopSettings, type ShopSettings } from '@/services/shopSettingsService';
@@ -47,14 +49,6 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 // Form uses strings so the user can type freely (decimals, clearing)
-type FormLine = {
-  description: string; laoDescription: string; qty: string; cost: string;
-  markup: string; rate: string; currency: string;
-  /** Part number, when the line came from Parts Intelligence. */
-  note?: string;
-  /** Frozen provider snapshot. Absent on every hand-typed line. */
-  partsSource?: PartsSourceSnapshot;
-};
 const EMPTY_LINE: FormLine = { description: '', laoDescription: '', qty: '1', cost: '', markup: '', rate: '0', currency: '' };
 
 
@@ -254,7 +248,7 @@ export function EstimatesView() {
     }
   }
 
-  const LABOR_LINE: FormLine = { description: 'Labor', laoDescription: 'ແຮງງານ', qty: '1', cost: '', markup: '', rate: '0', currency: '' };
+  const LABOR_LINE: FormLine = { type: 'labor', description: 'Labor', laoDescription: 'ແຮງງານ', qty: '1', cost: '', markup: '', rate: '0', currency: '' };
 
   async function openNewForm() {
     const num = await nextEstimateNumber();
@@ -277,7 +271,7 @@ export function EstimatesView() {
       vehicle: est.vehicle,
       jobCardId: est.jobCardId,
       status: est.status,
-      lines: est.lines.length > 0 ? est.lines.map(l => ({ description: l.description, laoDescription: l.laoDescription || '', qty: String(l.qty), cost: l.cost != null ? String(l.cost) : '', markup: l.markup != null ? String(l.markup) : '', rate: String(l.rate), currency: l.currency || '' })) : [{ ...EMPTY_LINE }],
+      lines: est.lines.length > 0 ? est.lines.map(toFormLine) : [{ ...EMPTY_LINE }],
       discount: est.discount ?? 0,
       shopSupplies: 0,
       taxRate: est.taxRate ?? 0,
@@ -403,6 +397,7 @@ export function EstimatesView() {
           markup: s.markup == null ? '' : String(s.markup),
           rate: String(s.rate),
           currency: s.currency === f.currency ? '' : s.currency,
+          ...(s.type ? { type: s.type } : {}),
           ...(s.note ? { note: s.note } : {}),
         };
         const isLabor = s.description.trim().toLowerCase() === 'labor';
@@ -428,6 +423,7 @@ export function EstimatesView() {
     });
 
     const newLine: FormLine = {
+      type: 'parts',
       description: built.description,
       laoDescription: '',
       qty: String(built.qty),
@@ -471,6 +467,7 @@ export function EstimatesView() {
         ...(isNaN(cost) ? {} : { cost }),
         ...(isNaN(markup) ? {} : { markup }),
         ...(l.currency ? { currency: l.currency } : {}),
+        ...(l.type ? { type: l.type } : {}),
         // Carried through untouched. The snapshot is written once, when the
         // part is chosen, and editing the line afterwards must not silently
         // rewrite what the market said at that moment.
@@ -987,7 +984,15 @@ export function EstimatesView() {
                   const lineTotal = rate * qty;
                   return (
                   <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 0.5fr 0.9fr 0.75fr 0.8fr 1fr auto', gap: 4, marginBottom: 6 }}>
-                    <input value={line.description} onChange={e => setLine(i, 'description', e.target.value)} placeholder="Part / service description" style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 8px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+                      <input value={line.description} onChange={e => setLine(i, 'description', e.target.value)} placeholder="Part / service description" style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 8px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
+                      <select aria-label="Line type" value={line.type ?? ''}
+                        onChange={e => { const type = asLineType(e.target.value); setForm(f => ({ ...f, lines: f.lines.map((l, idx) => idx !== i ? l : { ...l, type }) })); }}
+                        style={{ alignSelf: 'flex-start', border: '1px solid var(--line)', borderRadius: 4, padding: '2px 4px', fontSize: 10, background: 'var(--surface)', color: line.type ? 'var(--text)' : 'var(--muted)' }}>
+                        <option value="">Type…</option>
+                        {LINE_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
+                    </div>
                     <div style={{ display: 'flex', gap: 3 }}>
                       <input value={line.laoDescription} onChange={e => setLine(i, 'laoDescription', e.target.value)} placeholder="ລາຍລະອຽດ..." style={{ flex: 1, border: '1px solid var(--line)', borderRadius: 6, padding: '7px 8px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
                       <button type="button" title={aiTranslation ? 'Translate English ⇄ Lao (AI)' : 'Auto-translate to Lao'}
