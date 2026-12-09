@@ -57,7 +57,15 @@ describe('closing a job raises its invoice', () => {
 describe('it never bills the same job twice', () => {
   it('skips drafting when the job already carries an invoice', () => {
     expect(closeJob).toMatch(/let invoiceNumber: string \| null = job\.invoice \|\| null;/);
-    expect(closeJob).toMatch(/if \(!invoiceNumber\) \{/);
+    expect(closeJob).toMatch(/if \(!invoiceNumber && draftInvoice\) \{/);
+  });
+
+  it('drafts nothing when the job is billed through its repair order', () => {
+    // ro_closes_job_card: the RO's QA sign-off or "Convert to invoice" raises
+    // the invoice, so closing its job card must not raise a second one.
+    expect(service).toMatch(/const draftInvoice = options\.draftInvoice \?\? true;/);
+    const link = read('services/jobCardRoLink.ts');
+    expect(link).toMatch(/closeJob\(jobForClose\(job, ro\), \{ draftInvoice: false \}\)/);
   });
 });
 
@@ -92,7 +100,9 @@ describe('a failed invoice does not cost the closure', () => {
 
 describe('the operator is told the invoice number', () => {
   it('it appears in the closing toast', () => {
-    expect(view).toMatch(/const invLine = invoiceNumber \? ` Draft invoice \$\{invoiceNumber\} created\.` : ''/);
+    expect(view).toMatch(/invoiceNumber \? ` Draft invoice \$\{invoiceNumber\} created\.` : ''/);
+    // Billed through its repair order (ro_closes_job_card): the RO's invoice is named instead.
+    expect(view).toMatch(/` Invoice \$\{invoiceNumber\} from \$\{plan\.roNumber\} linked\.`/);
   });
 
   it('in both closing paths, so a skipped schedule does not hide it', () => {
@@ -102,7 +112,7 @@ describe('the operator is told the invoice number', () => {
   });
 
   it('the archived row shown in the UI carries the number too', () => {
-    expect(view).toMatch(/invoice: invoiceNumber \?\? job\.invoice/);
+    expect(view).toMatch(/invoice: invoiceNumber \?\? plan\.job\.invoice/);
   });
 });
 
