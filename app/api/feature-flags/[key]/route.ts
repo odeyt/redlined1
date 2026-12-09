@@ -1,46 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
 import { invalidateCache, getCurrentEnvironment } from '@/lib/featureFlags/featureFlagService';
 import { getAdminDb } from '@/lib/supabaseServer';
 import { matchScope, normalizeScopeKey, saveFlagRow } from '@/lib/featureFlags/saveFlagRow';
 import { logger } from '@/lib/logger';
-
-async function getRole(req: NextRequest): Promise<{ userId: string; role: string; shopId: string } | null> {
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { cookies: { getAll: () => cookieStore.getAll(), setAll: () => {} } }
-  );
-
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  const shopId = req.headers.get('x-shop-id') ??
-    cookieStore.get('shopId')?.value ?? '';
-
-  const { data: suRow } = await supabase
-    .from('shop_users')
-    .select('role')
-    .eq('user_id', user.id)
-    .eq('shop_id', shopId)
-    .maybeSingle();
-
-  return { userId: user.id, role: (suRow as { role?: string } | null)?.role ?? '', shopId };
-}
+import { forbidden, verifyPlatformOwner } from '@/lib/adminAuth';
 
 // ── PATCH /api/feature-flags/[key] ───────────────────────────────────────────
-// Toggle or update a specific flag. Owner only.
+// Toggle or update a specific flag. Platform owner only.
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ key: string }> }
 ) {
   try {
-    const auth = await getRole(req);
-    if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (auth.role !== 'owner') return NextResponse.json({ error: 'Owner only' }, { status: 403 });
+    const admin = await verifyPlatformOwner(req);
+    if (!admin.authorized) return forbidden('Platform owner only');
 
     const { key } = await params;
     const body = await req.json() as {
@@ -73,16 +47,15 @@ export async function PATCH(
 }
 
 // ── DELETE /api/feature-flags/[key] ──────────────────────────────────────────
-// Remove a non-global scope override. Owner only.
+// Remove a non-global scope override. Platform owner only.
 
 export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ key: string }> }
 ) {
   try {
-    const auth = await getRole(req);
-    if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (auth.role !== 'owner') return NextResponse.json({ error: 'Owner only' }, { status: 403 });
+    const admin = await verifyPlatformOwner(req);
+    if (!admin.authorized) return forbidden('Platform owner only');
 
     const { key } = await params;
     const { scope, shop_id, user_id, role, environment } = await req.json() as Record<string, string | null>;

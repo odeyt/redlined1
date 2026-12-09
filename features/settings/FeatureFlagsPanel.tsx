@@ -38,18 +38,19 @@ export function FeatureFlagsPanel() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
+  // The server sends rows to the platform owner only; everyone else gets no panel.
+  const [hidden, setHidden] = useState(false);
 
   async function loadFlags() {
     setLoading(true);
     setError('');
     try {
-      // Without the active shop the server cannot find the caller's role, and
-      // every owner was told "Owner access required". See requestHeaders.ts.
+      // The active shop travels with every flag request. See requestHeaders.ts.
       if (!getShopId()) { setError('No active shop yet — reload the page and try again.'); return; }
       const res = await fetch('/api/feature-flags', { credentials: 'include', headers: flagRequestHeaders() });
       if (!res.ok) { setError('Failed to load flags'); return; }
       const data = await res.json() as { rows?: FeatureFlag[] };
-      if (!data.rows) { setError('Owner access required — only an owner of this shop can manage feature flags.'); return; }
+      if (!data.rows) { setHidden(true); return; }
       setRows(data.rows);
     } catch {
       setError('Failed to load feature flags');
@@ -123,10 +124,12 @@ export function FeatureFlagsPanel() {
 
   const enabledCount = primaryRows.filter(r => r.enabled).length;
 
+  if (hidden) return null;
+
   return (
     <Panel
       title="Feature Flags"
-      hint={`${enabledCount} of ${primaryRows.length} flags enabled — owner only`}
+      hint={`${enabledCount} of ${primaryRows.length} flags enabled — platform owner only`}
     >
       {/* Search bar */}
       <div style={{ marginBottom: 16 }}>
