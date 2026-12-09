@@ -1,17 +1,16 @@
 import { NextRequest } from 'next/server';
 
 /**
- * Who may manage feature flags, and in which shop.
+ * How flags are evaluated for a shop, and how a toggle is saved.
  *
- * The routes read the caller's role from THEIR OWN membership in the shop the
- * `x-shop-id` header names. The Settings screen never sent that header, so
- * every owner was evaluated in shop '' and refused. These pin the rule from
- * both sides: an owner of the named shop is recognised; a manager is not; and
- * the header cannot borrow someone else's role, because the lookup is always
- * filtered by the signed-in user.
+ * The caller's role comes from THEIR OWN membership in the shop the
+ * `x-shop-id` header names, so the header cannot borrow someone else's role.
+ * Who may see and change rows is the platform owner only: see
+ * platformOnly.test.ts. The caller here is that platform owner.
  */
 
-const USER = { id: 'user-owner' };
+const USER = { id: 'user-owner', email: 'platform@example.test' };
+process.env.PLATFORM_OWNER_EMAIL = USER.email;
 // role by `${user_id}:${shop_id}`
 const memberships: Record<string, string> = {
   'user-owner:shop-1': 'owner',
@@ -100,19 +99,13 @@ beforeEach(() => {
 });
 
 describe('GET /api/feature-flags', () => {
-  it('gives an owner of the named shop the rows the Settings screen lists', async () => {
+  it('gives the evaluated flags for the named shop', async () => {
     const json = await (await GET(get('shop-1'))).json();
     expect(json.rows).toHaveLength(1);
     // redline_ai is always present in the evaluated map: it carries the
     // access decision (here: no access), not just the raw flag rows.
     expect(json.flags).toEqual({ intent_intake: true, redline_ai: false });
     expect(lookups).toEqual([{ userId: 'user-owner', shopId: 'shop-1' }]);
-  });
-
-  it('gives a manager the evaluated flags but no rows', async () => {
-    const json = await (await GET(get('shop-2'))).json();
-    expect(json.rows).toBeUndefined();
-    expect(json.flags).toEqual({ intent_intake: true, redline_ai: false });
   });
 
   it('reports redline_ai access from the access decision, not the flag rows', async () => {
@@ -124,9 +117,8 @@ describe('GET /api/feature-flags', () => {
     );
   });
 
-  it('without a shop, finds no role — the old behaviour, and why the header is required', async () => {
-    const json = await (await GET(get())).json();
-    expect(json.rows).toBeUndefined();
+  it('without a shop, looks up no role', async () => {
+    await GET(get());
     expect(lookups).toEqual([{ userId: 'user-owner', shopId: '' }]);
   });
 
@@ -137,24 +129,12 @@ describe('GET /api/feature-flags', () => {
 });
 
 describe('PATCH /api/feature-flags/[key]', () => {
-  it('lets an owner of the named shop toggle, and clears every shop\'s cache', async () => {
+  it('saves a toggle and clears every shop\'s cache', async () => {
     const res = await PATCH(patch('shop-1'), params);
     expect(res.status).toBe(200);
     expect(mockUpdate).toHaveBeenCalledTimes(1);
     expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
     // No argument = all shops: a global flag applies to both locations.
     expect(mockInvalidate).toHaveBeenCalledWith();
-  });
-
-  it('refuses a manager', async () => {
-    const res = await PATCH(patch('shop-2'), params);
-    expect(res.status).toBe(403);
-    expect(mockUpdate).not.toHaveBeenCalled();
-  });
-
-  it('refuses a request that names no shop', async () => {
-    const res = await PATCH(patch(), params);
-    expect(res.status).toBe(403);
-    expect(mockUpdate).not.toHaveBeenCalled();
   });
 });

@@ -21,6 +21,11 @@ function getAuthorizedEmails(): Set<string> {
   );
 }
 
+/** For a caller that has already verified the session and holds its email. */
+export function isPlatformOwnerEmail(email: string | null | undefined): boolean {
+  return !!email && getAuthorizedEmails().has(email.trim().toLowerCase());
+}
+
 // ─── Session email lookup ─────────────────────────────────────────────────────
 
 async function getSessionEmail(req: NextRequest): Promise<string | null> {

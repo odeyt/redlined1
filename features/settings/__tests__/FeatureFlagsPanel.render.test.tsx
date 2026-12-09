@@ -51,8 +51,7 @@ describe('FeatureFlagsPanel', () => {
     render(<FeatureFlagsPanel />);
 
     expect(await screen.findByRole('button', { name: 'Disable intent_intake' })).toBeTruthy();
-    expect(screen.queryByText(/Owner access required/)).toBeNull();
-    expect(headerOf(calls[0].init, 'x-shop-id')).toBe('shop-1');
+        expect(headerOf(calls[0].init, 'x-shop-id')).toBe('shop-1');
   });
 
   it('sends the active shop with a toggle', async () => {
@@ -87,10 +86,10 @@ describe('FeatureFlagsPanel', () => {
     expect(screen.getByRole('button', { name: 'Disable intent_intake' }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('still says so when the caller is not an owner of this shop', async () => {
+  it('renders nothing for anyone the server sends no rows', async () => {
     mockFetch(() => ({ flags: {} }));
-    render(<FeatureFlagsPanel />);
-    expect(await screen.findByText(/Owner access required/)).toBeTruthy();
+    const { container } = render(<FeatureFlagsPanel />);
+    await waitFor(() => expect(container.innerHTML).toBe(''));
   });
 
   it('says there is no active shop instead of blaming the role', async () => {

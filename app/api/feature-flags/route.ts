@@ -9,6 +9,7 @@ import {
 } from '@/lib/featureFlags/featureFlagService';
 import { getAdminDb } from '@/lib/supabaseServer';
 import { normalizeScopeKey, saveFlagRow } from '@/lib/featureFlags/saveFlagRow';
+import { forbidden, isPlatformOwnerEmail, verifyPlatformOwner } from '@/lib/adminAuth';
 
 async function getAuthContext(req: NextRequest) {
   const cookieStore = await cookies();
@@ -33,6 +34,7 @@ async function getAuthContext(req: NextRequest) {
 
   return {
     userId: user.id,
+    email: user.email ?? null,
     shopId,
     role: (suRow as { role?: string } | null)?.role ?? '',
     environment: getCurrentEnvironment(),
@@ -40,7 +42,8 @@ async function getAuthContext(req: NextRequest) {
 }
 
 // ── GET /api/feature-flags ────────────────────────────────────────────────────
-// Returns evaluated flag map for the current user + all flag rows for admins.
+// Returns evaluated flag map for the current user, plus all flag rows for the
+// platform owner. Rows span every shop, so a shop role is not enough.
 
 export async function GET(req: NextRequest) {
   try {
@@ -49,7 +52,7 @@ export async function GET(req: NextRequest) {
 
     const [flagMap, allRows] = await Promise.all([
       getFlags(ctx),
-      ctx.role === 'owner' ? getAllFlagRows(ctx.shopId) : Promise.resolve(undefined),
+      isPlatformOwnerEmail(ctx.email) ? getAllFlagRows(ctx.shopId) : Promise.resolve(undefined),
     ]);
 
     // Redline AI is the one flag whose evaluated value is not the whole
@@ -73,13 +76,13 @@ export async function GET(req: NextRequest) {
 }
 
 // ── POST /api/feature-flags ───────────────────────────────────────────────────
-// Upsert a flag row. Owner only.
+// Upsert a flag row. Platform owner only: a row can apply to every shop, and
+// some flags grant pilot or paid features.
 
 export async function POST(req: NextRequest) {
   try {
-    const ctx = await getAuthContext(req);
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (ctx.role !== 'owner') return NextResponse.json({ error: 'Owner only' }, { status: 403 });
+    const admin = await verifyPlatformOwner(req);
+    if (!admin.authorized) return forbidden('Platform owner only');
 
     const body = await req.json() as {
       flag_key: string;
