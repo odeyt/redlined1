@@ -11,6 +11,15 @@
  * comes back as `null`, and the feature falls back to its non-AI behaviour.
  */
 
+export interface TextImageInput {
+  /**
+   * A data URL (`data:image/jpeg;base64,...`) the adapter can send without
+   * fetching a remote address. Remote URLs are not accepted: the caller
+   * downloads the shop's own file first.
+   */
+  dataUrl: string;
+}
+
 export interface TextRequest {
   /** Instructions for the model. */
   system: string;
@@ -18,6 +27,12 @@ export interface TextRequest {
   user: string;
   /** Hard ceiling on the reply. Keep small: it bounds the cost of a call. */
   maxOutputTokens: number;
+  /**
+   * Optional images. Adapters that cannot take images ignore them.
+   * The xAI adapter sends them on a vision model and leaves text-only calls
+   * on the text model.
+   */
+  images?: TextImageInput[];
 }
 
 export interface TextResult {

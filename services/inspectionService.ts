@@ -4,6 +4,27 @@ import { AUDIT } from '@/lib/domain/audit';
 import { prepareImageForUpload } from '@/lib/image/prepareUpload';
 import { getShopId, getShopIds } from '@/lib/shopStore';
 import { nextDocumentNumber } from './documentNumberService';
+import { collectInspectionAssetPaths, inspectionVoiceObjectPath } from '@/lib/dvi/storagePaths';
+
+/** AI suggestion. Stored on the item. Not shown to the customer until the report is reviewed. */
+export interface AiItemDraft {
+  status: 'Pass' | 'Attention' | 'Fail';
+  explanation: string;
+  confidence: number | null;
+  model: string;
+  draftedAt: string;
+}
+
+/**
+ * Which estimate line prices this item. The amount is read from that line
+ * when the report is served. A number stored here is ignored.
+ */
+export interface EstimateItemLink {
+  estimateId: string;
+  lineIndex: number;
+  description: string;
+  estimateNumber?: string;
+}
 
 export interface InspectionItem {
   id: string;
@@ -12,6 +33,15 @@ export interface InspectionItem {
   status: 'Pass' | 'Attention' | 'Fail' | 'N/A';
   notes: string;
   photoUrl: string;
+  /** Storage key in shop-assets. Kept until the inspection is deleted. */
+  voicePath?: string;
+  voiceBytes?: number;
+  /** English transcript. Shop-side until the technician writes it into explanation. */
+  transcript?: string;
+  aiDraft?: AiItemDraft | null;
+  /** Plain-language text the technician accepted. Customer-visible only after review. */
+  explanation?: string;
+  estimateLink?: EstimateItemLink | null;
 }
 
 export interface CustomerApproval {
@@ -41,6 +71,10 @@ export interface Inspection {
   createdAt: string;
   completedAt: string | null;
   customerApproval?: CustomerApproval | null;
+  /** Null when no expiry was recorded. The link stays valid until it is revoked. */
+  shareExpiresAt?: string | null;
+  aiReviewedAt?: string | null;
+  aiReviewedBy?: string | null;
 }
 
 export const INSPECTION_TEMPLATE: Omit<InspectionItem, 'id'>[] = [
@@ -138,6 +172,9 @@ function mapRow(r: Record<string, unknown>): Inspection {
     createdAt: (r.created_at as string) || '',
     completedAt: (r.completed_at as string) || null,
     customerApproval: (r.customer_approval as CustomerApproval) || null,
+    shareExpiresAt: (r.share_expires_at as string) || null,
+    aiReviewedAt: (r.ai_reviewed_at as string) || null,
+    aiReviewedBy: (r.ai_reviewed_by as string) || null,
   };
 }
 
@@ -288,6 +325,14 @@ export async function deleteInspection(id: string): Promise<void> {
   const { error } = await supabase.from('inspections').delete().eq('id', id).in('shop_id', getShopIds());
   if (error) throw error;
 
+  // Voice notes and photos live as long as the inspection, then go with it.
+  // A storage failure is logged and does not bring the row back.
+  const paths = collectInspectionAssetPaths(id, parseStoredItems(before?.items));
+  if (paths.length > 0) {
+    const removed = await supabase.storage.from('shop-assets').remove(paths);
+    if (removed.error) console.error('[inspection] stored files were not deleted', removed.error.message);
+  }
+
   await recordAudit({
     action: AUDIT.inspectionDeleted,
     entityType: 'inspection',
@@ -351,6 +396,36 @@ export function createInspectionFromTriage(
 
 export async function nextInspectionNumber(): Promise<string> {
   return nextDocumentNumber('inspection');
+}
+
+function parseStoredItems(raw: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(raw)) return raw as Array<Record<string, unknown>>;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }
+  return [];
+}
+
+export async function uploadInspectionVoice(
+  inspectionId: string,
+  itemId: string,
+  audio: Blob,
+  ext: string,
+): Promise<string> {
+  const path = inspectionVoiceObjectPath(inspectionId, itemId, ext);
+  const contentType = audio.type || (ext === 'm4a' ? 'audio/mp4' : 'audio/webm');
+  const { error } = await supabase.storage.from('shop-assets').upload(path, audio, { upsert: true, contentType });
+  if (error) throw error;
+  return path;
+}
+
+export async function deleteStoredInspectionFile(path: string): Promise<void> {
+  if (!path.startsWith('inspections/') || path.includes('..')) return;
+  const { error } = await supabase.storage.from('shop-assets').remove([path]);
+  if (error) throw error;
 }
 
 export async function uploadInspectionPhoto(inspectionId: string, itemId: string, file: File): Promise<string> {

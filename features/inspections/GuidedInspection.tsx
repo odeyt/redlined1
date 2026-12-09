@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { StorageImage } from '@/components/StorageImage';
 import type { InspectionItem } from '@/services/inspectionService';
 
@@ -36,9 +36,11 @@ interface Props {
   uploadingItemId: string | null;
   onClose: () => void;
   title: string;
+  /** Voice note and AI draft for the item on screen. Omitted when those flags are off. */
+  extra?: (item: InspectionItem) => ReactNode;
 }
 
-export function GuidedInspection({ items, onChange, onPhoto, uploadingItemId, onClose, title }: Props) {
+export function GuidedInspection({ items, onChange, onPhoto, uploadingItemId, onClose, title, extra }: Props) {
   const [idx, setIdx] = useState(0);
   // What the inspector actually judged this session. The stored status cannot
   // tell us: every item starts as 'N/A', so an untouched row and a deliberate
@@ -220,6 +222,8 @@ export function GuidedInspection({ items, onChange, onPhoto, uploadingItemId, on
               )}
             </div>
           )}
+
+          {extra && <div style={{ marginTop: 14 }}>{extra(item)}</div>}
 
           <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
             <button onClick={() => setIdx(i => Math.max(0, i - 1))} disabled={idx === 0} style={{ ...ghost, opacity: idx === 0 ? 0.4 : 1 }}>← Back</button>

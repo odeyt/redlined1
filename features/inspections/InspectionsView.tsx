@@ -2,10 +2,13 @@
 
 import { vehicleAutofill, fillBlanks } from '@/lib/vehicles/autofillFromVehicle';
 import { useEffect, useRef, useState } from 'react';
+import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
 import { useAlertFocus } from '@/lib/alerts/useAlertFocus';
 import { setAlertFocus } from '@/lib/alerts/alertFocus';
 import { completeInspection } from '@/services/inspectionCompletionService';
 import { GuidedInspection } from './GuidedInspection';
+import { VoiceNoteControl } from './VoiceNoteControl';
+import { AiDraftButton, AiDviReviewPanel } from './AiDviReview';
 import { CameraCapture } from '@/components/camera/CameraCapture';
 import { useAppDispatch, useAppState } from '@/lib/store';
 import { Panel } from '@/components/Panel';
@@ -217,6 +220,8 @@ export function InspectionsView() {
   const dispatch = useAppDispatch();
   const { prefill } = useAppState();
   const { shopId } = useShop();
+  const voiceNotes = useFeatureFlag('voice_notes');
+  const aiDvi = useFeatureFlag('ai_dvi');
   const [inspections, setInspections] = useState<Inspection[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -253,6 +258,7 @@ export function InspectionsView() {
   const [filterStatus, setFilterStatus] = useState('All');
   const [sendingEmail, setSendingEmail] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
+  const [shareExpiresAt, setShareExpiresAt] = useState<string | null>(null);
   const [shareError, setShareError] = useState('');
   const [copiedShare, setCopiedShare] = useState(false);
   const [generatingShare, setGeneratingShare] = useState(false);
@@ -492,6 +498,34 @@ export function InspectionsView() {
     setForm(f => ({ ...f, items: f.items.map(it => it.id === itemId ? { ...it, notes } : it) }));
   }
 
+  const formRef = useRef(form);
+  formRef.current = form;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  async function patchFormItem(itemId: string, patch: Partial<InspectionItem>) {
+    const current = formRef.current;
+    const items = current.items.map(it => it.id === itemId ? { ...it, ...patch } : it);
+    const next = { ...current, items };
+    formRef.current = next;
+    setForm(next);
+    if (!editingId) return;
+    try { await updateInspection(editingId, { items }); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not save the inspection.'); }
+  }
+
+  async function patchSelectedItem(itemId: string, patch: Partial<InspectionItem>) {
+    const current = selectedRef.current;
+    if (!current) return;
+    const items = current.items.map(it => it.id === itemId ? { ...it, ...patch } : it);
+    const next = { ...current, items };
+    selectedRef.current = next;
+    setSelected(next);
+    setInspections(prev => prev.map(row => row.id === next.id ? next : row));
+    try { await updateInspection(next.id, { items }); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not save the inspection.'); }
+  }
+
   async function handlePhotoUpload(file: File, itemId?: string) {
     // Explicit id when the camera supplies one: setPhotoTargetItem is async, so
     // reading state here would attach the photo to the previously chosen item.
@@ -583,7 +617,8 @@ export function InspectionsView() {
     } catch (e: unknown) { setError(e instanceof Error ? e.message : ''); }
   }
 
-  async function handleGenerateShareLink(ins: Inspection) {
+  async function handleGenerateShareLink(ins: Inspection, revoke = false) {
+    if (revoke && !window.confirm('Revoke this link and create a new one? The old link will stop working.')) return;
     setGeneratingShare(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -591,11 +626,12 @@ export function InspectionsView() {
       const res = await fetch('/api/inspection-share', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ inspectionId: ins.id, shopId }),
+        body: JSON.stringify({ inspectionId: ins.id, shopId, revoke }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       const url = `${window.location.origin}/inspection/${json.token}`;
+      setShareExpiresAt(typeof json.expiresAt === 'string' ? json.expiresAt : null);
       setShareUrl(url);
       navigator.clipboard.writeText(url).then(() => { setCopiedShare(true); setTimeout(() => setCopiedShare(false), 3000); });
     } catch (e: unknown) { setShareError(e instanceof Error ? e.message : 'Failed to generate link'); }
@@ -708,6 +744,25 @@ export function InspectionsView() {
           uploadingItemId={uploadingItemId}
           onClose={() => setGuidedOpen(false)}
           title={form.inspectionNumber || 'Inspection'}
+          extra={(voiceNotes || aiDvi) ? (item) => (
+            <div style={{ display: 'grid', gap: 10 }}>
+              {voiceNotes && (
+                <VoiceNoteControl
+                  inspectionId={editingId}
+                  item={item}
+                  transcribe={aiDvi}
+                  onPatch={patch => patchFormItem(item.id, patch)}
+                />
+              )}
+              {aiDvi && (
+                <AiDraftButton
+                  inspectionId={editingId}
+                  item={item}
+                  onDraft={draft => { if (draft) void patchFormItem(item.id, { aiDraft: draft }); }}
+                />
+              )}
+            </div>
+          ) : undefined}
         />
       )}
 
@@ -1110,7 +1165,7 @@ export function InspectionsView() {
                 )}
                 <button className="btn" disabled={generatingShare}
                   style={{ background: 'rgba(156,39,176,0.1)', color: '#9c27b0', border: '1px solid #9c27b044' }}
-                  onClick={() => { setShareUrl(''); setShareError(''); handleGenerateShareLink(selected); }}>
+                  onClick={() => { setShareUrl(''); setShareExpiresAt(null); setShareError(''); handleGenerateShareLink(selected); }}>
                   {generatingShare ? '…' : '🔗 Share Link'}
                 </button>
                 <button
@@ -1123,6 +1178,34 @@ export function InspectionsView() {
                 </button>
                 <button className="btn" style={{ color: 'var(--danger)', marginLeft: 'auto' }} onClick={() => handleDelete(selected)}>Delete</button>
               </div>
+
+              {aiDvi && (
+                <div style={{ marginBottom: 12 }}>
+                  {!selected.aiReviewedAt && selected.items.some(item => item.aiDraft || item.explanation) && (
+                    <div style={{ fontSize: 13, color: '#b45309', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.35)', borderRadius: 8, padding: '10px 12px', marginBottom: 10 }}>
+                      Customers will not see AI explanations until you mark this report reviewed. The status, notes, and photos still share as they do today.
+                    </div>
+                  )}
+                  <AiDviReviewPanel
+                    inspection={selected}
+                    onPatchItem={patchSelectedItem}
+                    onReviewed={(reviewedAt, reviewedBy) => {
+                      const next = { ...selected, aiReviewedAt: reviewedAt, aiReviewedBy: reviewedBy };
+                      selectedRef.current = next;
+                      setSelected(next);
+                      setInspections(prev => prev.map(row => row.id === next.id ? next : row));
+                    }}
+                    voice={item => voiceNotes ? (
+                      <VoiceNoteControl
+                        inspectionId={selected.id}
+                        item={item}
+                        transcribe={aiDvi}
+                        onPatch={patch => patchSelectedItem(item.id, patch)}
+                      />
+                    ) : null}
+                  />
+                </div>
+              )}
 
               {/* AI Estimate Draft */}
               {(aiDraft || aiDraftError) && (
@@ -1176,17 +1259,26 @@ export function InspectionsView() {
                     onClick={e => e.stopPropagation()}>
                     <button onClick={() => { setShareUrl(''); setGeneratingShare(false); }} style={{ position: 'absolute', top: 12, right: 14, background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--muted)' }}>✕</button>
                     <div style={{ fontSize: 11, fontWeight: 700, color: '#9c27b0', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>🔗 Customer Share Link</div>
-                    <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 20 }}>Share this link with the customer so they can view the inspection report and approve repairs.</div>
+                    <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>Share this link with the customer so they can view the inspection report and approve repairs.</div>
+                    <div style={{ fontSize: 13, color: 'var(--text)', marginBottom: 16 }}>
+                      {shareExpiresAt
+                        ? `Expires ${new Date(shareExpiresAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}.`
+                        : 'This link has no expiry recorded, so it stays valid until you revoke it.'}
+                    </div>
                     <div style={{ background: 'rgba(156,39,176,0.07)', border: '1px solid #9c27b044', borderRadius: 10, padding: '12px 16px', fontFamily: 'monospace', fontSize: 13, color: 'var(--text)', wordBreak: 'break-all', marginBottom: 16 }}>
                       {shareUrl}
                     </div>
-                    <div style={{ display: 'flex', gap: 10 }}>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                       <button
                         onClick={() => { navigator.clipboard.writeText(shareUrl); setCopiedShare(true); setTimeout(() => setCopiedShare(false), 3000); }}
                         onMouseEnter={e => { const c = copiedShare ? '#4caf50' : '#9c27b0'; e.currentTarget.style.background = c; e.currentTarget.style.color = '#fff'; }}
                         onMouseLeave={e => { const c = copiedShare ? '#4caf50' : '#9c27b0'; e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = c; }}
                         style={{ flex: 1, padding: '10px 0', borderRadius: 999, border: `2px solid ${copiedShare ? '#4caf50' : '#9c27b0'}`, background: 'transparent', color: copiedShare ? '#4caf50' : '#9c27b0', fontSize: 14, fontWeight: 700, cursor: 'pointer', transition: 'background 0.2s, color 0.2s' }}>
                         {copiedShare ? '✓ Copied to clipboard!' : '📋 Copy Link'}
+                      </button>
+                      <button onClick={() => { if (selected) void handleGenerateShareLink(selected, true); }}
+                        style={{ flex: 1, padding: '10px 8px', borderRadius: 999, border: '2px solid #b45309', background: 'transparent', color: '#b45309', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                        Revoke and create a new link
                       </button>
                       <button onClick={() => { setShareUrl(''); setGeneratingShare(false); }}
                         style={{ padding: '10px 20px', borderRadius: 8, border: '1px solid var(--line)', background: 'none', color: 'var(--muted)', fontSize: 14, cursor: 'pointer' }}>

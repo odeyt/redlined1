@@ -158,4 +158,62 @@ describe('GET /api/inspection-share public token', () => {
     expect(adminDb.calls).toHaveLength(0);
     expect(userDb.calls).toHaveLength(0);
   });
+
+  it('keeps a link with no expiry, and hides AI text until the report is reviewed', async () => {
+    const row = adminDb.tables.inspections[1];
+    row.items = [{
+      id: 'pads', category: 'Brakes', name: 'Front brake pads', status: 'Fail',
+      notes: 'worn', photoUrl: '',
+      transcript: 'SECRET TRANSCRIPT',
+      aiDraft: { status: 'Fail', explanation: 'SECRET DRAFT' },
+      explanation: 'The pads are worn down.',
+      price: { amount: 9999, currency: 'USD' },
+    }];
+    const open = await GET(new NextRequest('http://localhost/api/inspection-share?token=public-token-shop-b'));
+    expect(open.status).toBe(200);
+    const hidden = JSON.stringify((await open.json()).inspection.items);
+    expect(hidden).not.toMatch(/SECRET|9999/);
+    expect(hidden).toContain('worn');
+
+    row.ai_reviewed_at = '2026-12-10T00:00:00.000Z';
+    const reviewed = await GET(new NextRequest('http://localhost/api/inspection-share?token=public-token-shop-b'));
+    const shown = await reviewed.json();
+    expect(shown.inspection.items[0].explanation).toBe('The pads are worn down.');
+    expect(JSON.stringify(shown.inspection.items)).not.toMatch(/SECRET|9999/);
+  });
+
+  it('refuses an expired link and still serves one whose expiry has not been recorded', async () => {
+    adminDb.tables.inspections[1].share_expires_at = '2020-01-01T00:00:00.000Z';
+    const expired = await GET(new NextRequest('http://localhost/api/inspection-share?token=public-token-shop-b'));
+    expect(expired.status).toBe(410);
+    expect(JSON.stringify(await expired.json())).not.toContain('VIN-SHOP-B');
+
+    adminDb.tables.inspections[1].share_expires_at = null;
+    const open = await GET(new NextRequest('http://localhost/api/inspection-share?token=public-token-shop-b'));
+    expect(open.status).toBe(200);
+  });
+});
+
+describe('POST /api/inspection-share expiry and revoke', () => {
+  it('does not put an expiry on a link that already exists', async () => {
+    userDb.tables.inspections[0].share_token = 'existing-shop-a';
+    const res = await POST(post({ inspectionId: 'ins-a', shopId: SHOP_A }, TOKEN_A));
+    expect((await res.json()).token).toBe('existing-shop-a');
+    expect(row('ins-a')?.share_expires_at).toBeUndefined();
+    expect(userDb.calls.some(call => call.op === 'update')).toBe(false);
+  });
+
+  it('sets a 30 day expiry when it mints, and replaces the token when revoked', async () => {
+    const minted = await POST(post({ inspectionId: 'ins-a', shopId: SHOP_A }, TOKEN_A));
+    const first = await minted.json();
+    expect(first.token.length).toBeGreaterThan(16);
+    const expires = Date.parse(first.expiresAt);
+    expect(expires).toBeGreaterThan(Date.now() + 29 * 24 * 60 * 60 * 1000);
+    expect(expires).toBeLessThan(Date.now() + 31 * 24 * 60 * 60 * 1000);
+
+    const revoked = await POST(post({ inspectionId: 'ins-a', shopId: SHOP_A, revoke: true }, TOKEN_A));
+    const second = await revoked.json();
+    expect(second.token).not.toBe(first.token);
+    expect(row('ins-a')?.share_token).toBe(second.token);
+  });
 });

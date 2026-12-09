@@ -102,6 +102,27 @@ describe('POST /api/inspection-email shop isolation', () => {
     expect(message.html).toContain('Shop A Motors');
   });
 
+  it('does not email an AI draft or a made-up price before the report is reviewed', async () => {
+    userDb.tables.inspections[0].items = [{
+      id: 'pads', category: 'Brakes', name: 'Front brake pads', status: 'Fail',
+      notes: 'worn', photoUrl: '',
+      transcript: 'SECRET TRANSCRIPT',
+      aiDraft: { explanation: 'SECRET DRAFT' },
+      explanation: 'The pads are worn down.',
+      price: { amount: 9999, currency: 'USD', description: 'Invented' },
+    }];
+    const hidden = await POST(post({ inspectionId: 'ins-a', shopId: SHOP_A }, TOKEN_A));
+    expect(hidden.status).toBe(200);
+    expect(send.mock.calls[0][0].html).not.toMatch(/SECRET|9999|Invented/);
+    expect(send.mock.calls[0][0].html).toContain('worn');
+
+    userDb.tables.inspections[0].ai_reviewed_at = '2026-12-10T00:00:00.000Z';
+    const shown = await POST(post({ inspectionId: 'ins-a', shopId: SHOP_A }, TOKEN_A));
+    expect(shown.status).toBe(200);
+    expect(send.mock.calls[1][0].html).toContain('The pads are worn down.');
+    expect(send.mock.calls[1][0].html).not.toMatch(/SECRET|9999/);
+  });
+
   it('does not read or send when the service-role key is not configured', async () => {
     serviceRoleReady = false;
     const res = await POST(post({ inspectionId: 'ins-a', shopId: SHOP_A }, TOKEN_A));

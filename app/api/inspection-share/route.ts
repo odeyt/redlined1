@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getUserScopedDb, getServiceRoleDb } from '@/lib/supabaseServer';
 import { readBearerToken, requireShopRole } from '@/lib/serverAuth';
 import { signStoredUrls } from '@/lib/storage/signServer';
+import { shareExpiryFrom, shareLinkExpired, writeShareToken } from '@/lib/dvi/shareLink';
+import { isReportReviewed, toCustomerItem } from '@/lib/dvi/customerView';
+import { resolveCustomerItems } from '@/lib/dvi/resolveEstimatePrice';
 
 function generateToken(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
@@ -13,7 +16,9 @@ function generateToken(): string {
 // POST: generate or return existing share token for an inspection
 export async function POST(req: NextRequest) {
   try {
-    const { inspectionId, shopId } = await req.json();
+    const body = await req.json();
+    const { inspectionId, shopId } = body as { inspectionId?: string; shopId?: string };
+    const revoke = (body as { revoke?: unknown }).revoke === true;
     if (!inspectionId || !shopId) return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
 
     // shopId is only the inspection's shop. Membership is checked against the
@@ -30,7 +35,7 @@ export async function POST(req: NextRequest) {
 
     const { data: ins, error } = await db
       .from('inspections')
-      .select('id, share_token')
+      .select('*')
       .eq('id', inspectionId)
       .eq('shop_id', shopId)
       .single();
@@ -38,17 +43,21 @@ export async function POST(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message || 'Database error' }, { status: 500 });
     if (!ins) return NextResponse.json({ error: 'Inspection not found — verify shop ID matches' }, { status: 404 });
 
-    if (ins.share_token) return NextResponse.json({ token: ins.share_token });
+    // An existing link with no expiry recorded stays as it is. Revoke, or an
+    // expiry that has passed, replaces the token. The old token stops matching.
+    if (ins.share_token && !revoke && !shareLinkExpired(ins.share_expires_at)) {
+      return NextResponse.json({
+        token: ins.share_token,
+        expiresAt: typeof ins.share_expires_at === 'string' ? ins.share_expires_at : null,
+      });
+    }
 
     const token = generateToken();
-    const { error: updErr } = await db
-      .from('inspections')
-      .update({ share_token: token })
-      .eq('id', inspectionId)
-      .eq('shop_id', shopId);
-    if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
+    const expiresAt = shareExpiryFrom();
+    const written = await writeShareToken(db, { id: inspectionId, shopId, token, expiresAt });
+    if (written.error) return NextResponse.json({ error: written.error.message ?? 'Could not save the link' }, { status: 500 });
 
-    return NextResponse.json({ token });
+    return NextResponse.json({ token, expiresAt: written.expiresAt });
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Unknown error' }, { status: 500 });
   }
@@ -75,6 +84,9 @@ export async function GET(req: NextRequest) {
       .eq('share_token', token)
       .single();
     if (error || !ins) return NextResponse.json({ error: 'Inspection not found' }, { status: 404 });
+    if (shareLinkExpired(ins.share_expires_at)) {
+      return NextResponse.json({ error: 'This inspection link has expired. Ask the shop for a new link.' }, { status: 410 });
+    }
 
     const { data: shop }     = await db.from('shops').select('name').eq('id', ins.shop_id).single();
     const { data: settings } = await db.from('shop_settings').select('*').eq('shop_id', ins.shop_id).single();
@@ -90,12 +102,24 @@ export async function GET(req: NextRequest) {
     // report can carry dozens of photos plus the logo, and signing them one
     // at a time is what makes the page crawl. Anything that fails to sign
     // keeps its stored URL rather than vanishing from the report.
+    // AI drafts, transcripts, and voice paths stay off this response.
+    // The explanation is included only after a technician marks the report
+    // reviewed. Price comes from the linked estimate line, not from the item.
+    const reviewed = isReportReviewed(ins);
+    let customerItems;
+    try {
+      customerItems = await resolveCustomerItems(db, ins.shop_id, items, reviewed);
+    } catch (err) {
+      console.error('[inspection-share] price lookup failed', err instanceof Error ? err.message : err);
+      customerItems = items.map(it => toCustomerItem(it, reviewed, null));
+    }
+
     const signed = await signStoredUrls([
       settings?.logo_url,
-      ...items.map(it => (typeof it.photoUrl === 'string' ? it.photoUrl : null)),
+      ...customerItems.map(it => it.photoUrl || null),
     ]);
-    const signedItems = items.map(it =>
-      typeof it.photoUrl === 'string' && signed.has(it.photoUrl)
+    const signedItems = customerItems.map(it =>
+      it.photoUrl && signed.has(it.photoUrl)
         ? { ...it, photoUrl: signed.get(it.photoUrl) }
         : it,
     );

@@ -7,9 +7,24 @@ const STATUS_COLOR: Record<string, string> = {
   Pass: '#4caf50', Attention: '#ff9800', Fail: '#f44336', 'N/A': '#888',
 };
 
+interface InspectionPrice {
+  description: string;
+  amount: number;
+  currency: string;
+}
+
 interface InspectionItem {
   id: string; category: string; name: string;
   status: string; notes: string; photoUrl: string;
+  /** Plain-language text, present only after a technician has reviewed the report. */
+  explanation?: string;
+  /** Taken from the estimate line the technician linked. Absent when there is no link. */
+  price?: InspectionPrice;
+}
+
+function formatPrice(price: InspectionPrice): string {
+  const amount = price.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${(price.currency || 'USD').toUpperCase()} ${amount}`;
 }
 
 interface CustomerApproval {
@@ -248,6 +263,13 @@ export default function InspectionSharePage() {
                           <div style={{ fontSize: 14, fontWeight: 700, color: '#111' }}>{item.name}</div>
                           <div style={{ fontSize: 12, fontWeight: 700, color: STATUS_COLOR[item.status], textTransform: 'uppercase', letterSpacing: '0.05em' }}>{item.status}</div>
                           {item.notes && <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>{item.notes}</div>}
+                          {item.explanation && <div style={{ fontSize: 14, color: '#333', marginTop: 6, lineHeight: 1.45 }}>{item.explanation}</div>}
+                          {item.price && (
+                            <div style={{ fontSize: 14, fontWeight: 800, color: '#111', marginTop: 6 }}>
+                              {formatPrice(item.price)}
+                              {item.price.description ? <span style={{ fontWeight: 600, color: '#555' }}> · {item.price.description}</span> : null}
+                            </div>
+                          )}
                           {item.photoUrl && (
                             <a href={item.photoUrl} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 6 }}>
                               <img src={item.photoUrl} alt="" style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 6, border: '1px solid #ddd' }} />
@@ -337,16 +359,20 @@ export default function InspectionSharePage() {
             <div key={cat} style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 11, fontWeight: 800, color: '#777', textTransform: 'uppercase', letterSpacing: '0.08em', paddingBottom: 6, borderBottom: '1px solid #eee', marginBottom: 6 }}>{cat}</div>
               {items.filter(i => i.category === cat).map(item => (
-                <div key={item.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '7px 0', borderBottom: '1px solid #f5f5f5' }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR[item.status] ?? '#888', flexShrink: 0 }} />
-                  <span style={{ flex: 1, fontSize: 13, color: '#333' }}>{item.name}</span>
-                  {item.notes && <span style={{ fontSize: 12, color: '#888' }}>{item.notes}</span>}
-                  <span style={{ fontSize: 12, fontWeight: 800, color: STATUS_COLOR[item.status] ?? '#888', minWidth: 60, textAlign: 'right' }}>{item.status}</span>
-                  {item.photoUrl && (
-                    <a href={item.photoUrl} target="_blank" rel="noreferrer">
-                      <img src={item.photoUrl} alt="" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 6, border: '1px solid #eee' }} />
-                    </a>
-                  )}
+                <div key={item.id} style={{ padding: '7px 0', borderBottom: '1px solid #f5f5f5' }}>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR[item.status] ?? '#888', flexShrink: 0 }} />
+                    <span style={{ flex: 1, fontSize: 13, color: '#333' }}>{item.name}</span>
+                    {item.notes && <span style={{ fontSize: 12, color: '#888' }}>{item.notes}</span>}
+                    <span style={{ fontSize: 12, fontWeight: 800, color: STATUS_COLOR[item.status] ?? '#888', minWidth: 60, textAlign: 'right' }}>{item.status}</span>
+                    {item.photoUrl && (
+                      <a href={item.photoUrl} target="_blank" rel="noreferrer">
+                        <img src={item.photoUrl} alt="" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 6, border: '1px solid #eee' }} />
+                      </a>
+                    )}
+                  </div>
+                  {item.explanation && <div style={{ fontSize: 13, color: '#444', padding: '4px 0 0 18px', lineHeight: 1.4 }}>{item.explanation}</div>}
+                  {item.price && <div style={{ fontSize: 13, fontWeight: 800, color: '#111', padding: '2px 0 0 18px' }}>{formatPrice(item.price)}</div>}
                 </div>
               ))}
             </div>

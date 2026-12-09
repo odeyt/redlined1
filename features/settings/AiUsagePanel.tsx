@@ -5,8 +5,9 @@
  *
  * Shows this month's AI spend against the $20 cap the owner set on
  * 2026-11-27, how many calls were made, and which provider/model is in use.
- * Owner or manager, D1 shops only, and only while `ai_translation` is on —
- * renders nothing otherwise and makes no request until then.
+ * Owner or manager, D1 shops only, and only while `ai_translation` or
+ * `ai_dvi` is on — renders nothing otherwise and makes no request until then.
+ * Both features share one monthly cap. The meter sums every AI call.
  */
 import { useEffect, useState } from 'react';
 import { Panel } from '@/components/Panel';
@@ -36,12 +37,13 @@ function usd(v: number): string {
 }
 
 export function AiUsagePanel({ role }: { role: string }) {
-  const enabled = useFeatureFlag('ai_translation');
-  if (!enabled || (role !== 'owner' && role !== 'manager')) return null;
-  return <AiUsage />;
+  const translation = useFeatureFlag('ai_translation');
+  const dvi = useFeatureFlag('ai_dvi');
+  if ((!translation && !dvi) || (role !== 'owner' && role !== 'manager')) return null;
+  return <AiUsage translation={translation} dvi={dvi} />;
 }
 
-function AiUsage() {
+function AiUsage({ translation, dvi }: { translation: boolean; dvi: boolean }) {
   const [usage, setUsage] = useState<Usage | null>(null);
   const [loadError, setLoadError] = useState('');
 
@@ -57,7 +59,13 @@ function AiUsage() {
   const muted = { fontSize: 12, color: 'var(--muted)' } as const;
 
   return (
-    <Panel title="AI usage" hint="AI translation pilot — this month's spend against the monthly cap">
+    <Panel title="AI usage" hint={
+      translation && dvi
+        ? 'AI translation and vehicle inspection — this month\'s spend against the monthly cap'
+        : dvi
+          ? 'AI vehicle inspection — this month\'s spend against the monthly cap'
+          : 'AI translation pilot — this month\'s spend against the monthly cap'
+    }>
       {loadError && <div style={muted}>{loadError}</div>}
       {!usage && !loadError && <div style={muted}>Loading…</div>}
       {usage && !usage.enabled && (
@@ -84,7 +92,7 @@ function AiUsage() {
               </div>
               {!usage.allowed && (
                 <div style={{ fontSize: 12, color: '#ef4444', fontWeight: 600 }}>
-                  Cap reached. AI is paused until next month; the 🌐 button uses the basic translator meanwhile.
+                  Cap reached. AI is paused until next month. Manual inspections still work{translation ? ', and the 🌐 button uses the basic translator' : ''}.
                 </div>
               )}
             </>

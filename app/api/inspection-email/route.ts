@@ -3,6 +3,9 @@ import { Resend } from 'resend';
 import { getUserScopedDb, getServiceRoleDb } from '@/lib/supabaseServer';
 import { readBearerToken, requireShopRole } from '@/lib/serverAuth';
 import { signStoredUrls, EMAIL_LINK_TTL_SECONDS } from '@/lib/storage/signServer';
+import { isReportReviewed, toCustomerItem, escapeHtml, type CustomerInspectionItem } from '@/lib/dvi/customerView';
+import { resolveCustomerItems } from '@/lib/dvi/resolveEstimatePrice';
+import { formatInspectionPrice } from '@/lib/dvi/estimatePrice';
 
 const STATUS_COLOR: Record<string, string> = {
   Pass: '#4caf50',
@@ -55,12 +58,20 @@ export async function POST(req: NextRequest) {
     const logoUrl = (await signStoredUrls([storedLogoUrl], EMAIL_LINK_TTL_SECONDS)).get(storedLogoUrl)
       ?? storedLogoUrl;
 
-    // Parse items
-    let items: Array<{ id: string; category: string; name: string; status: string; notes: string; photoUrl: string }> = [];
+    // Parse items, then drop AI drafts and transcripts. The explanation and
+    // the estimate price are included only once the report is reviewed.
+    let rawItems: Array<Record<string, unknown>> = [];
     try {
       const raw = ins.items;
-      items = Array.isArray(raw) ? raw : JSON.parse(raw ?? '[]');
-    } catch { items = []; }
+      rawItems = Array.isArray(raw) ? raw : JSON.parse(raw ?? '[]');
+    } catch { rawItems = []; }
+    const reviewed = isReportReviewed(ins);
+    let items: CustomerInspectionItem[];
+    try {
+      items = await resolveCustomerItems(db, shopId, rawItems, reviewed);
+    } catch {
+      items = rawItems.map(it => toCustomerItem(it, reviewed, null));
+    }
 
     const failCount = items.filter(i => i.status === 'Fail').length;
     const attnCount = items.filter(i => i.status === 'Attention').length;
@@ -77,6 +88,8 @@ export async function POST(req: NextRequest) {
             <span style="width:8px;height:8px;border-radius:50%;background:${STATUS_COLOR[item.status] ?? '#888'};flex-shrink:0;display:inline-block"></span>
             <span style="font-size:13px;color:#333">${item.name}</span>
             ${item.notes ? `<span style="font-size:11px;color:#888;margin-left:4px">— ${item.notes}</span>` : ''}
+            ${item.explanation ? `<div style="font-size:12px;color:#444;margin-top:4px">${escapeHtml(item.explanation)}</div>` : ''}
+            ${item.price ? `<div style="font-size:12px;font-weight:700;color:#111;margin-top:2px">${escapeHtml(formatInspectionPrice(item.price.amount, item.price.currency))}${item.price.description ? ` — ${escapeHtml(item.price.description)}` : ''}</div>` : ''}
           </td>
           <td style="padding:8px 10px;text-align:right;font-size:12px;font-weight:700;color:${STATUS_COLOR[item.status] ?? '#888'};white-space:nowrap">
             ${item.status}

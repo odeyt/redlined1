@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceRoleDb } from '@/lib/supabaseServer';
+import { shareLinkExpired } from '@/lib/dvi/shareLink';
+
+function expired() {
+  return NextResponse.json(
+    { error: 'This inspection link has expired. Ask the shop for a new link.' },
+    { status: 410 },
+  );
+}
 
 function unavailable() {
   // The customer has no session. Approval reads and writes by share token with
@@ -24,11 +32,12 @@ export async function POST(req: NextRequest) {
 
     const { data: ins, error } = await db
       .from('inspections')
-      .select('id, status, customer_approval')
+      .select('*')
       .eq('share_token', token)
       .single();
 
     if (error || !ins) return NextResponse.json({ error: 'Inspection not found.' }, { status: 404 });
+    if (shareLinkExpired(ins.share_expires_at)) return expired();
 
     if (ins.customer_approval?.approvedAt) {
       return NextResponse.json({ error: 'This inspection has already been approved.' }, { status: 409 });
@@ -74,11 +83,12 @@ export async function GET(req: NextRequest) {
 
     const { data: ins, error } = await db
       .from('inspections')
-      .select('customer_approval, status')
+      .select('*')
       .eq('share_token', token)
       .single();
 
     if (error || !ins) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (shareLinkExpired(ins.share_expires_at)) return expired();
     return NextResponse.json({ customerApproval: ins.customer_approval ?? null, status: ins.status });
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Unknown error' }, { status: 500 });

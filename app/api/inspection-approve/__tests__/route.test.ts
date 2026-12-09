@@ -56,6 +56,21 @@ describe('customer approval by share token', () => {
     expect(serviceDb?.tables.inspections[0].status).toBe('Customer Approved');
   });
 
+  it('does not accept a decision on an expired link, and still accepts one with no expiry', async () => {
+    serviceDb!.tables.inspections[0].share_expires_at = '2020-01-01T00:00:00.000Z';
+    const expired = await POST(new NextRequest('http://localhost/api/inspection-approve', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: 'public-token-shop-b', approvedBy: 'Ada', approvedItems: ['brakes'], declinedItems: [] }),
+    }));
+    expect(expired.status).toBe(410);
+    expect(serviceDb!.tables.inspections[0].status).toBe('Shared');
+
+    serviceDb!.tables.inspections[0].share_expires_at = null;
+    const open = await GET(new NextRequest('http://localhost/api/inspection-approve?token=public-token-shop-b'));
+    expect(open.status).toBe(200);
+  });
+
   it('does not query when the service-role key is missing', async () => {
     const db = serviceDb;
     serviceDb = null;

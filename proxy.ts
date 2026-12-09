@@ -72,6 +72,31 @@ const PORTAL_API = '/api/portal/estimate-action';
 const APPOINTMENT_PAGE = /^\/appointment\/[^/]+\/?$/;
 const APPOINTMENT_API = '/api/appointment-response';
 
+/**
+ * The customer inspection link. Same rule as the portal: one path segment,
+ * signed out, authenticated by the unguessable token in the handler.
+ *
+ *   GET|HEAD /inspection/<token>     the report page
+ *   GET      /api/inspection-share    read that one inspection
+ *   GET|POST /api/inspection-approve  read or submit the customer's decision
+ *
+ * Staff actions stay behind a session: POST /api/inspection-share (mint or
+ * revoke a link) and every method of /api/inspection-email. A prefix match
+ * would also open /inspection and /api/inspection-share/anything, so this is
+ * exact, like the portal.
+ */
+const INSPECTION_PAGE = /^\/inspection\/[^/]+\/?$/;
+const INSPECTION_SHARE_API = '/api/inspection-share';
+const INSPECTION_APPROVE_API = '/api/inspection-approve';
+
+export function isPublicInspectionRequest(pathname: string, method: string): boolean {
+  const m = method.toUpperCase();
+  if (INSPECTION_PAGE.test(pathname)) return m === 'GET' || m === 'HEAD';
+  if (pathname === INSPECTION_SHARE_API) return m === 'GET';
+  if (pathname === INSPECTION_APPROVE_API) return m === 'GET' || m === 'POST';
+  return false;
+}
+
 export function isCustomerPortalPath(pathname: string): boolean {
   return PORTAL_PAGE.test(pathname) || pathname === PORTAL_API
     || APPOINTMENT_PAGE.test(pathname) || pathname === APPOINTMENT_API;
@@ -93,7 +118,8 @@ export async function proxy(request: NextRequest) {
   // Customer portal: no staff session involved, in either direction. Answered
   // before any session handling so a staff cookie is neither required nor
   // refreshed here.
-  if (isCustomerPortalPath(request.nextUrl.pathname)) {
+  if (isCustomerPortalPath(request.nextUrl.pathname)
+    || isPublicInspectionRequest(request.nextUrl.pathname, request.method)) {
     return withPortalHeaders(NextResponse.next());
   }
 

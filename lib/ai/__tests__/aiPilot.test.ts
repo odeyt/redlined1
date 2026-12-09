@@ -6,7 +6,9 @@ import {
   budgetState, costToRecord, estimateCostUsd, monthStartUtc, monthlyBudgetUsd,
   readMonthUsage, DEFAULT_MONTHLY_BUDGET_USD,
 } from '../budget';
-import { parseXaiResponse, USD_TICKS, DEFAULT_XAI_MODEL } from '../text/xaiProvider';
+import { parseXaiResponse, USD_TICKS, DEFAULT_XAI_MODEL, buildXaiRequestBody, DEFAULT_XAI_VISION_MODEL } from '../text/xaiProvider';
+import { getSpeechProvider } from '../speech/providerFactory';
+import { parseXaiSttResponse, speechCostUsd, DEFAULT_XAI_STT_MODEL } from '../speech/xaiSpeech';
 import { getTextProvider } from '../text/providerFactory';
 
 describe('prepareForTranslation (what may be sent to the provider)', () => {
@@ -123,5 +125,54 @@ describe('provider factory', () => {
     expect(getTextProvider(env({ XAI_API_KEY: 'test-key', XAI_MODEL: 'grok-x' }))?.model).toBe('grok-x');
     expect(getTextProvider(env({ XAI_API_KEY: 'test-key', AI_TEXT_PROVIDER: 'off' }))).toBeNull();
     expect(getTextProvider(env({ XAI_API_KEY: 'test-key', AI_TEXT_PROVIDER: 'unknown' }))).toBeNull();
+  });
+});
+
+describe('xAI image input', () => {
+  const env = {} as NodeJS.ProcessEnv;
+  const req = { system: 'sys', user: 'front pads', maxOutputTokens: 80 };
+
+  it('keeps a text-only call on the text model, as a string', () => {
+    const built = buildXaiRequestBody(req, DEFAULT_XAI_MODEL, env);
+    expect(built.model).toBe(DEFAULT_XAI_MODEL);
+    const input = built.body.input as Array<{ content: unknown }>;
+    expect(input[1].content).toBe('front pads');
+  });
+
+  it('sends a data-url image on the vision model and drops a remote url', () => {
+    const built = buildXaiRequestBody({
+      ...req,
+      images: [
+        { dataUrl: 'https://example.com/secret.jpg' },
+        { dataUrl: 'data:image/jpeg;base64,aaaa' },
+      ],
+    }, DEFAULT_XAI_MODEL, env);
+    expect(built.model).toBe(DEFAULT_XAI_VISION_MODEL);
+    const user = (built.body.input as Array<{ content: unknown }>)[1].content as Array<{ type: string; image_url?: string }>;
+    expect(user.map(part => part.type)).toEqual(['input_text', 'input_image']);
+    expect(JSON.stringify(user)).not.toContain('example.com');
+    expect(user[1].image_url).toBe('data:image/jpeg;base64,aaaa');
+  });
+});
+
+describe('speech provider', () => {
+  const env = (e: Record<string, string>) => e as unknown as NodeJS.ProcessEnv;
+
+  it('is off without a key, and uses xAI when the same key is set', () => {
+    expect(getSpeechProvider(env({}))).toBeNull();
+    const p = getSpeechProvider(env({ XAI_API_KEY: 'test-key' }));
+    expect(p?.id).toBe('xai');
+    expect(p?.model).toBe(DEFAULT_XAI_STT_MODEL);
+    expect(getSpeechProvider(env({ XAI_API_KEY: 'test-key', AI_SPEECH_PROVIDER: 'off' }))).toBeNull();
+  });
+
+  it('reads a transcript and prices the audio when the provider omits a cost', () => {
+    expect(parseXaiSttResponse({ text: '  pads worn  ', duration_seconds: 12 })).toEqual({
+      text: 'pads worn', durationSeconds: 12, reportedCostUsd: null,
+    });
+    expect(parseXaiSttResponse({ text: '' })).toBeNull();
+    expect(speechCostUsd(0.02, 12, 1000)).toBe(0.02);
+    expect(speechCostUsd(null, 3600, 1000)).toBeCloseTo(0.1, 8);
+    expect(speechCostUsd(null, null, 2000)).toBeCloseTo(0.1 / 3600, 8);
   });
 });

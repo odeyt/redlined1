@@ -1078,7 +1078,7 @@ export function SettingsView() {
       {/* ── Integrations → API Keys (owner only; renders nothing unless api_v1_documents is on) ── */}
       {shopId && <ApiKeysPanel shopId={shopId} role={role ?? ''} />}
 
-      {/* ── AI usage meter (owner/manager; renders nothing unless ai_translation is on) ── */}
+      {/* ── AI usage meter (owner/manager; renders nothing unless ai_translation or ai_dvi is on) ── */}
       {shopId && <AiUsagePanel role={role ?? ''} />}
 
       {/* ── Messaging Channels ── */}

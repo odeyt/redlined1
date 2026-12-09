@@ -20,6 +20,13 @@ export const USD_TICKS = 10_000_000_000;
 
 /** Cheapest non-reasoning text model on xAI's price list (2026-11-27). */
 export const DEFAULT_XAI_MODEL = 'grok-4.20-0309-non-reasoning';
+/**
+ * Vision model used only when a request includes an image.
+ * xAI's image-understanding docs (Nov 2026) use grok-4.7. Text-only calls,
+ * including the translation pilot, stay on DEFAULT_XAI_MODEL.
+ * Override with XAI_VISION_MODEL.
+ */
+export const DEFAULT_XAI_VISION_MODEL = 'grok-4.7';
 /** Its list price, USD per million tokens. Used only when xAI reports no cost. */
 export const DEFAULT_XAI_PRICE = { input: 1.25, output: 2.5 };
 
@@ -64,6 +71,45 @@ function priceFromEnv(): { input: number; output: number } {
   };
 }
 
+export function xaiVisionModel(env: NodeJS.ProcessEnv = process.env): string {
+  return env.XAI_VISION_MODEL?.trim() || DEFAULT_XAI_VISION_MODEL;
+}
+
+/**
+ * Request body for the Responses API. Pure, so tests can see that a text
+ * call stays a string and an image call becomes input_image parts — without
+ * sending anything.
+ *
+ * Image values must already be data URLs. Anything else is dropped, and the
+ * call falls back to the text model, so this adapter never asks xAI to fetch
+ * an arbitrary URL.
+ */
+export function buildXaiRequestBody(
+  req: TextRequest,
+  textModel: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { model: string; body: Record<string, unknown> } {
+  const images = (req.images ?? []).filter(img => typeof img.dataUrl === 'string' && img.dataUrl.startsWith('data:image/'));
+  const model = images.length > 0 ? xaiVisionModel(env) : textModel;
+  const userContent = images.length > 0
+    ? [
+        { type: 'input_text', text: req.user },
+        ...images.map(img => ({ type: 'input_image', image_url: img.dataUrl, detail: 'high' })),
+      ]
+    : req.user;
+  return {
+    model,
+    body: {
+      model,
+      input: [
+        { role: 'system', content: req.system },
+        { role: 'user', content: userContent },
+      ],
+      max_output_tokens: req.maxOutputTokens,
+    },
+  };
+}
+
 export function createXaiProvider(apiKey: string, model = process.env.XAI_MODEL?.trim() || DEFAULT_XAI_MODEL): TextModelProvider {
   return {
     id: 'xai',
@@ -71,25 +117,20 @@ export function createXaiProvider(apiKey: string, model = process.env.XAI_MODEL?
     pricePerMTok: priceFromEnv(),
     async complete(req: TextRequest): Promise<TextResult | null> {
       try {
+        const built = buildXaiRequestBody(req, model);
+        const timeout = built.model === model ? TIMEOUT_MS : 25_000;
         const res = await fetch(ENDPOINT, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model,
-            input: [
-              { role: 'system', content: req.system },
-              { role: 'user', content: req.user },
-            ],
-            max_output_tokens: req.maxOutputTokens,
-          }),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          body: JSON.stringify(built.body),
+          signal: AbortSignal.timeout(timeout),
         });
         if (!res.ok) {
           console.warn('[ai:xai] request failed', res.status);
           return null;
         }
         const parsed = parseXaiResponse(await res.json());
-        return parsed ? { ...parsed, provider: 'xai', model } : null;
+        return parsed ? { ...parsed, provider: 'xai', model: built.model } : null;
       } catch (e) {
         console.warn('[ai:xai] request errored', e instanceof Error ? e.message : e);
         return null;

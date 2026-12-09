@@ -106,4 +106,6 @@ export type KnownFlagKey =
   // Reports → Staff Production: per-technician output for a period (read-only) — default OFF
   | 'staff_production_report'
   // Finishing a repair order closes its job card; RO technicians copy to the job card — default OFF
-  | 'ro_closes_job_card';
+  | 'ro_closes_job_card'
+  // AI digital vehicle inspection (English draft + tech review) — default OFF; D1 shops only
+  | 'ai_dvi';
