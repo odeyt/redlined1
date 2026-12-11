@@ -34,6 +34,17 @@ export const API_SCOPES = [
   // scan". No scope here reads or writes anything else on a vehicle.
   'diagnostics:read',
   'diagnostics:write',
+  // Shop operations for the Hermes bot, only behind api_v1_shop_ops
+  // (docs/api/hermes-integration-audit.md). job_cards:write opens a Booked
+  // job card and nothing else. A key that holds it is a "shop-ops key", held
+  // to stricter rules everywhere: see lib/api/shopOps.ts.
+  'job_cards:read',
+  'job_cards:write',
+  'repair_orders:read',
+  'payments:read',
+  // Set a DRAFT's tax rate. Separate from estimates:write and invoices:write,
+  // so keys issued before it existed still get the shop's own rate.
+  'documents:tax',
 ] as const;
 
 export type ApiScope = typeof API_SCOPES[number];
@@ -88,6 +99,18 @@ const SCOPE_CAPABILITIES: Record<ApiScope, readonly string[]> = {
   // vehicles.manage: a scanner records diagnostics, it does not edit the car.
   'diagnostics:read':  ['diagnostics.read'],
   'diagnostics:write': ['diagnostics.read', 'diagnostics.manage', 'vehicles.read'],
+
+  // A job card names a customer and a vehicle by id, both checked to belong
+  // to this tenant first: read on each, never manage.
+  'job_cards:read':     ['jobs.read'],
+  'job_cards:write':    ['jobs.read', 'jobs.manage', 'customers.read', 'vehicles.read'],
+  'repair_orders:read': ['repair_orders.read'],
+  // Read the ledger. Never payments.record or payments.reverse.
+  'payments:read':      ['payments.read'],
+
+  // No capability of its own: the draft write is granted by estimates:write
+  // or invoices:write. Checked in lib/api/writes.ts.
+  'documents:tax': [],
 };
 
 export function isApiScope(value: string): value is ApiScope {

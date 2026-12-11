@@ -51,6 +51,11 @@ npx tsx scripts/api-key.ts revoke --id <uuid>
 | `estimates:write` | create and edit **draft** estimates (behind `api_v1_documents`) |
 | `invoices:read` | list and read invoices, with amount paid and balance (behind `api_v1_documents`) |
 | `invoices:write` | create and edit **draft** invoices (behind `api_v1_documents`) |
+| `job_cards:read` | list and read job cards (behind `api_v1_shop_ops`) |
+| `job_cards:write` | open a Booked job card (behind `api_v1_shop_ops`). Makes the key a [shop-ops key](#shop-operations-hermes) |
+| `repair_orders:read` | list repair orders (behind `api_v1_shop_ops`) |
+| `payments:read` | list the payment ledger (behind `api_v1_shop_ops`) |
+| `documents:tax` | set `tax_rate` on a draft; without it, sending `tax_rate` is 422 |
 | `pdf:read` | download estimates and invoices as PDF, together with the matching read scope (behind `api_v1_documents`) |
 
 Converting an approved estimate needs both `estimates:write` and
@@ -277,8 +282,39 @@ email, or phone digits.
 - There is no endpoint that sends, emails, approves, records a payment, voids
   or deletes.
 
+## Shop operations (Hermes)
+
+For the Hermes Telegram bot at D1 Imports - Location 2. Audit and reasoning:
+[`hermes-integration-audit.md`](hermes-integration-audit.md). Every endpoint
+here answers **404** unless the `api_v1_shop_ops` flag is on.
+
+| Endpoint | Scope | Filters |
+|---|---|---|
+| `GET /api/v1/job-cards`, `GET /api/v1/job-cards/{id}` | `job_cards:read` | `state` (`open` or `closed`), `checked_in_since`, `closed_since` |
+| `POST /api/v1/job-cards` (always Booked) | `job_cards:write` | |
+| `GET /api/v1/repair-orders` | `repair_orders:read` | `status` (or `active`), `customer_id`, `opened_since`, `closed_since` |
+| `GET /api/v1/payments` | `payments:read` | `paid_since` |
+
+- **Shop-ops keys.** A key holding `job_cards:write` is held to two extra
+  rules. While `api_v1_shop_ops` is off it can write **nothing**, including
+  customers and vehicles, which have no flag of their own. And it may never
+  convert an estimate (403).
+- **Duplicates.** `POST /customers?on_duplicate=return` gives back the customer
+  who already has that phone, and `POST /vehicles?on_duplicate=return` the
+  vehicle that already has that VIN, with `meta.duplicate: true` and status
+  200. Without it, both create as they always did.
+- **Exact vehicle search.** `GET /vehicles?vin=` and `?plate=`. Spaces, dashes
+  and letter case do not matter.
+- **Tax.** With `documents:tax`, `tax_rate` on a draft is a fraction from 0 to
+  0.3 (`0.08` is 8%). It replaces the shop's default rate.
+- **Line type.** A draft line may carry `type`: `parts`, `labor` or `other`.
+- A job card opened here does **not** raise a repair order or parts quotation,
+  as the staff screen does.
+- **Never returned:** labor rate, part costs, flat-rate cost, suggested hours,
+  payment notes.
+
 ## What is not here yet
 
-Repair orders, payments, inspections, inventory and reporting are not exposed. See
+Writing repair orders or payments, inspections, inventory and reporting are not exposed. See
 [`../m13-api-readiness.md`](../m13-api-readiness.md) for the state of each and
 why.

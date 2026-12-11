@@ -27,9 +27,12 @@ import {
 } from './estimates';
 import { createInvoiceDomain, toInvoiceRecord, type InvoiceRecord } from './invoices';
 import { DocumentStateError } from './documentQuery';
+import { asLineType, type LineType } from './lineType';
 
 /** A line as a key may write it: no cost, markup or procurement data. */
 export interface DraftLine {
+  /** Parts, labor or other. Left out, the line is unclassified, as in the app. */
+  type?: LineType;
   description: string;
   laoDescription?: string;
   note: string;
@@ -51,7 +54,7 @@ export interface EstimateDraftInput extends DraftParty {
   lines: DraftLine[];
   notes: string;
   validUntil: string;
-  /** The shop's default (a fraction); a key cannot set it. */
+  /** A fraction. The shop's default, unless the key holds documents:tax and sent one. */
   taxRate: number;
 }
 
@@ -70,6 +73,8 @@ export interface DraftPatch {
   currency?: string;
   lines?: DraftLine[];
   notes?: string;
+  /** A fraction. Set only for a key holding documents:tax. */
+  taxRate?: number;
   /** Estimates only. */
   validUntil?: string;
   /** Invoices only. */
@@ -86,6 +91,7 @@ export function lineHasCostData(line: Record<string, unknown>): boolean {
 /** Only the allowed line fields, so nothing extra can ride into the JSONB. */
 export function cleanLines(lines: readonly DraftLine[]): EstimateLine[] {
   return lines.map(l => ({
+    ...(asLineType(l.type) ? { type: asLineType(l.type) } : {}),
     description: l.description,
     note: l.note ?? '',
     qty: l.qty,
@@ -152,6 +158,7 @@ export function createDocumentDraftDomain(deps: DomainDeps) {
       ...(patch.currency !== undefined ? { currency: patch.currency } : {}),
       ...(patch.lines !== undefined ? { lines: cleanLines(patch.lines) } : {}),
       ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+      ...(patch.taxRate !== undefined ? { taxRate: patch.taxRate } : {}),
       ...(patch.validUntil !== undefined ? { validUntil: patch.validUntil } : {}),
     });
 
@@ -303,6 +310,7 @@ export function createDocumentDraftDomain(deps: DomainDeps) {
     if (patch.currency !== undefined) payload.currency = patch.currency;
     if (patch.lines !== undefined) payload.lines = cleanLines(patch.lines);
     if (patch.notes !== undefined) payload.notes = patch.notes;
+    if (patch.taxRate !== undefined) payload.tax_rate = patch.taxRate;
     if (patch.dueDate !== undefined) payload.due_date = patch.dueDate || null;
 
     const { data, error } = await db

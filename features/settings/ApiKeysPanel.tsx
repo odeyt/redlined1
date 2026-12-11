@@ -33,6 +33,11 @@ export const SCOPE_LABELS: Record<string, string> = {
   'pdf:read': 'Download estimate and invoice PDFs',
   'diagnostics:read': 'Read diagnostic scans',
   'diagnostics:write': 'Record diagnostic scans',
+  'job_cards:read': 'Read job cards',
+  'job_cards:write': 'Open new job cards (Booked)',
+  'repair_orders:read': 'Read repair orders',
+  'payments:read': 'Read payments',
+  'documents:tax': 'Set the tax rate on a DRAFT',
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -43,6 +48,7 @@ const ACTION_LABELS: Record<string, string> = {
   'customer.created': 'added customer',
   'vehicle.created': 'added vehicle',
   'vehicle.updated': 'edited vehicle',
+  'job_card.created': 'opened job card',
 };
 
 const muted = { fontSize: 12, color: 'var(--muted)' } as const;
@@ -161,6 +167,8 @@ function ApiKeys({ shopId }: { shopId: string }) {
         <div style={{ display: 'flex', gap: 8, margin: '10px 0 6px', flexWrap: 'wrap' }}>
           <button className="btn" type="button" onClick={() => setScopes([...SCOPE_PRESETS.read_only])}>Read only</button>
           <button className="btn" type="button" onClick={() => setScopes([...SCOPE_PRESETS.draft_writer])}>Read + write drafts</button>
+          <button className="btn" type="button" onClick={() => setScopes([...SCOPE_PRESETS.hermes_read_only])}>Hermes: read only</button>
+          <button className="btn" type="button" onClick={() => setScopes([...SCOPE_PRESETS.hermes])}>Hermes: intake + drafts</button>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 4 }}>
           {API_SCOPES.map(s => (

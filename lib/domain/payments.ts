@@ -25,6 +25,7 @@ import type { DomainDeps } from './db';
 import { writeAuditEvent, AUDIT } from './audit';
 import { requireCapability } from './context';
 import { emitDomainEvent, DOMAIN_EVENTS } from './events';
+import { pageRange, type DocumentPage } from './documentQuery';
 
 export type PaymentEntryType = 'payment' | 'reversal';
 
@@ -336,7 +337,22 @@ export function createPaymentDomain({ db, context }: DomainDeps) {
     return (data ?? []).map(mapPaymentRow);
   }
 
-  return { list, get, create, reverse, correct, listForInvoices };
+  /** One page of the ledger, newest first, reversals included. For API v1. */
+  async function listPage(q: { paidSince?: string; page: number; pageSize: number }): Promise<DocumentPage<DomainPayment>> {
+    requireCapability(context, 'payments.read', 'see payments');
+    const [from, to] = pageRange(q.page, q.pageSize);
+    let query = db.from('payments').select('*', { count: 'exact' }).in('shop_id', context.shopIds);
+    if (q.paidSince) query = query.gte('payment_date', q.paidSince);
+    const { data, error, count } = await query
+      .order('payment_date', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to);
+    if (error) throw error;
+    const rows = ((data ?? []) as Record<string, unknown>[]).map(mapPaymentRow);
+    return { rows, total: typeof count === 'number' ? count : rows.length };
+  }
+
+  return { list, get, create, reverse, correct, listForInvoices, listPage };
 }
 
 /** Postgres constraint violations, in words a service advisor can act on. */

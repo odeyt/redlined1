@@ -17,7 +17,12 @@ import { isUuid, presentEstimate, presentInvoice } from '@/lib/api/documents';
 import { onceForIdempotencyKey } from '@/lib/api/writes';
 
 export const POST = withApi(
-  { scopes: ['estimates:write', 'invoices:write'], requiresWriteShop: true, flag: 'api_v1_documents' },
+  // refuseShopOpsKey: converting changes an Approved estimate, and a shop-ops
+  // key (Hermes) is limited to drafts.
+  {
+    scopes: ['estimates:write', 'invoices:write'], requiresWriteShop: true,
+    flag: 'api_v1_documents', refuseShopOpsKey: true,
+  },
   async (ctx: ApiContext) => {
     const segments = new URL(ctx.request.url).pathname.split('/').filter(Boolean);
     const id = segments[segments.length - 2] ?? '';
