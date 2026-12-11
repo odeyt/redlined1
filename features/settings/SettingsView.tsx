@@ -22,7 +22,8 @@ import { WhatsAppBusinessPanel } from './WhatsAppBusinessPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { AiUsagePanel } from './AiUsagePanel';
 import { SHOP_PRICING_DEFAULTS } from '@/lib/shopPricingDefaults';
-import { taxRateToPercent, percentToTaxRate } from '@/lib/taxRate';
+import { taxRateToPercent, percentToTaxRate, isTaxFreeShop } from '@/lib/taxRate';
+import { getShopId } from '@/lib/shopStore';
 
 // Modules that can never be hidden
 const LOCKED_MODULES = ['dashboard', 'settings'];
@@ -582,7 +583,8 @@ export function SettingsView() {
             </div>
             <div className="login-field">
               <label>Default Tax Rate (%)</label>
-              <input type="number" value={defaultTaxRate} onChange={e => setDefaultTaxRate(Number(e.target.value))} min="0" max="30" step="0.01" />
+              <input type="number" value={defaultTaxRate} onChange={e => setDefaultTaxRate(Number(e.target.value))} min="0" max="30" step="0.01" disabled={isTaxFreeShop(getShopId())} />
+              {isTaxFreeShop(getShopId()) && <span style={{ fontSize: 12, color: 'var(--muted)' }}>Not used: D1 Imports estimates and invoices carry no tax.</span>}
             </div>
             <div className="login-field">
               <label>Default Currency</label>

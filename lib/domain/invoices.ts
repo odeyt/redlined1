@@ -22,6 +22,7 @@ import { writeAuditEvent, AUDIT } from './audit';
 import { requireCapability } from './context';
 import { changedFields } from './changes';
 import { emitDomainEvent, DOMAIN_EVENTS } from './events';
+import { newDocumentTaxRate } from '../taxRate';
 import { mapInvoiceRow, getEffectiveTotal } from './invoiceMath';
 import type { InvoiceFull } from './invoiceMath';
 import {
@@ -105,7 +106,9 @@ export function createInvoiceDomain({ db, context }: DomainDeps) {
         lines: inv.lines,
         discount: inv.discount,
         shop_supplies: inv.shopSupplies,
-        tax_rate: inv.taxRate,
+        // Here, so every way of raising one (screens, repair orders, job cards,
+        // the API) follows the same rule.
+        tax_rate: newDocumentTaxRate(context.shopId, inv.taxRate),
         notes: inv.notes,
         due_date: inv.dueDate || null,
         currency: inv.currency || 'USD',

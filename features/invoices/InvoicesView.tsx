@@ -15,7 +15,7 @@ import { Pagination } from '@/components/Pagination';
 import { useAppDispatch, useAppState } from '@/lib/store';
 import { Panel } from '@/components/Panel';
 import { DecimalInput } from '@/components/DecimalInput';
-import { taxRateToPercent, percentToTaxRate, formatTaxPercent, taxAmount } from '@/lib/taxRate';
+import { taxRateToPercent, percentToTaxRate, formatTaxPercent, taxAmount, isTaxFreeShop, newDocumentTaxRate } from '@/lib/taxRate';
 import {
   fetchInvoices, createInvoice, updateInvoice, markInvoicePaid,
   deleteInvoice, nextInvoiceNumber, calculateTotals, getEffectiveTotal, formatMoney, CURRENCIES, cloneInvoice,
@@ -484,7 +484,7 @@ export function InvoicesView() {
     const defaultCurrency = isD1Shop ? 'THB' : 'USD';
     // The shop's default tax rate from Settings, as every other path that
     // raises an invoice already does (repair orders, job cards).
-    const taxRate = shopSettings?.defaultTaxRate ?? 0;
+    const taxRate = newDocumentTaxRate(getShopId(), shopSettings?.defaultTaxRate ?? 0);
     setForm({ ...EMPTY_FORM, invoiceNumber: num, lines: [{ ...EMPTY_LINE }], currency: defaultCurrency, taxRate, taxPct: taxRateToPercent(taxRate) });
     setCustVehicles([]);
     setCustQuery(''); setVehQuery(''); setJcQuery('');
@@ -1385,7 +1385,8 @@ export function InvoicesView() {
                           onFocus={e => e.target.select()}
                         />
                       </div>
-                      <div className="login-field">
+                      {/* D1 Imports charges no tax; shown only to clear it from an older invoice. */}
+                      {(!isTaxFreeShop(getShopId()) || taxPct > 0) && <div className="login-field">
                         <label>Tax / VAT (%)</label>
                         <DecimalInput
                           value={Number(form.taxPct) || 0}
@@ -1395,7 +1396,7 @@ export function InvoicesView() {
                           onFocus={e => e.target.select()}
                         />
                         {taxPct > 0 && <div style={{ fontSize: 11, color: '#f59e0b', marginTop: 3 }}>= +{formatMoney(taxAmt, adjCur)}</div>}
-                      </div>
+                      </div>}
                     </div>
                     {adjEff > 0 && (
                       <div style={{ background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: 10, padding: '12px 16px', marginBottom: 12, fontSize: 13 }}>
@@ -1773,7 +1774,8 @@ export function InvoicesView() {
                           onFocus={e => e.target.select()}
                         />
                       </div>
-                      <div className="login-field">
+                      {/* D1 Imports charges no tax; shown only to clear it from an older invoice. */}
+                      {(!isTaxFreeShop(getShopId()) || taxPct > 0) && <div className="login-field">
                         <label>Tax / VAT (%)</label>
                         <DecimalInput
                           value={Number(form.taxPct) || 0}
@@ -1783,7 +1785,7 @@ export function InvoicesView() {
                           onFocus={e => e.target.select()}
                         />
                         {taxPct > 0 && <div style={{ fontSize: 11, color: '#f59e0b', marginTop: 3 }}>= +{formatMoney(taxAmt, adjCur)}</div>}
-                      </div>
+                      </div>}
                     </div>
                     {/* Live running total — updates instantly as form changes */}
                     {adjEff > 0 && (
