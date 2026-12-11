@@ -264,9 +264,13 @@ describe('(d) tax', () => {
     expect(inv.json.data).toMatchObject({ status: 'draft', tax_rate: 0, currency: 'LAK', totals: { tax: 0, total: 1800 } });
   });
 
-  it('without it, the shop default applies, which is why Hermes always sends it', async () => {
-    const r = await call(R.estimates().POST, 'POST', '/estimates', { customer_id: CUST, lines: [line] });
-    expect(r.json.data.tax_rate).toBe(0.08);
+  it('a new document at D1 has none, whatever Settings says and whatever the key asks for', async () => {
+    for (const extra of [{}, { tax_rate: 0.1 }]) {
+      const est = await call(R.estimates().POST, 'POST', '/estimates', { customer_id: CUST, lines: [line], ...extra });
+      expect(est.json.data.tax_rate).toBe(0);
+      const inv = await call(R.invoices().POST, 'POST', '/invoices', { customer_id: CUST, lines: [line], ...extra });
+      expect(inv.json.data.tax_rate).toBe(0);
+    }
   });
 
   it('can be changed on a draft', async () => {
