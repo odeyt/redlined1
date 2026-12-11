@@ -1015,10 +1015,12 @@ export function InvoicesView() {
         </p>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 16, alignItems: 'start' }}>
+      {/* While an invoice is being written the form takes the whole screen, as on
+          Estimates: in the list column its line items were too narrow to type in. */}
+      <div style={{ display: 'grid', gridTemplateColumns: showForm ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1.4fr)', gap: 16, alignItems: 'start' }}>
 
         {/* ── Left: Invoice List ── */}
-        <Panel title="Invoices" hint="Click an invoice to view details">
+        <Panel title="Invoices" hint={showForm ? undefined : 'Click an invoice to view details'}>
           {/* Most Recent banner — hidden when form is open */}
           {!showForm && invoices.length > 0 && (
             <div
@@ -1038,6 +1040,7 @@ export function InvoicesView() {
               </div>
             </div>
           )}
+          {!showForm && (<>
           <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" className="search" style={{ flex: 1, minWidth: 120 }} />
             <button className="btn btn-primary" onClick={() => openNewForm()}>+ New</button>
@@ -1045,9 +1048,10 @@ export function InvoicesView() {
           <div style={{ marginBottom: 14 }}>
             <FilterPills statuses={['All', 'Draft', 'Sent', 'Paid', 'Void']} active={filterStatus} onChange={setFilterStatus} />
           </div>
+          </>)}
 
           {showForm && (
-            <form ref={formRef} onSubmit={handleSave} style={{ background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: 10, padding: 18, marginBottom: 14 }}>
+            <form ref={formRef} onSubmit={handleSave} style={{ scrollMarginTop: 92, background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: 10, padding: 18, marginBottom: 14 }}>
               <h3 style={{ margin: '0 0 14px', fontSize: 15 }}>{editingId ? `✏️ Edit ${form.invoiceNumber}` : 'New Invoice'}</h3>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
@@ -1229,14 +1233,14 @@ export function InvoicesView() {
               </div>
 
               {/* Line Items */}
-              <div style={{ marginBottom: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <div className="est-lines" style={{ marginBottom: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                   <label className="section-label" style={{ marginBottom: 0 }}>Line Items</label>
                   <button type="button" className="mini-btn primary" onClick={addLine}>+ Add Line</button>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 0.5fr 0.9fr 0.75fr 0.8fr 1fr auto', gap: 4, marginBottom: 4 }}>
-                  {['Description (EN)', 'ລາຍລະອຽດ (ລາວ)', 'Qty', 'Cost', 'Markup %', '', ratesFetching ? 'Line Total ⟳' : 'Line Total', ''].map((h, idx) => (
-                    <div key={idx} style={{ fontSize: 11, fontWeight: 600, color: idx === 6 && ratesFetching ? '#d97706' : 'var(--muted)', padding: '0 4px' }}>{h}</div>
+                <div className="est-line est-line-head">
+                  {['Description (EN)', 'ລາຍລະອຽດ (ລາວ)', 'Qty', 'Cost', 'Markup %', 'Currency', ratesFetching ? 'Line Total ⟳' : 'Line Total', ''].map((h, idx) => (
+                    <div key={idx} style={{ fontSize: 11, fontWeight: 600, color: idx === 6 && ratesFetching ? '#d97706' : 'var(--muted)', padding: '0 4px', minWidth: 0 }}>{h}</div>
                   ))}
                 </div>
                 {form.lines.map((line, i) => {
@@ -1245,29 +1249,47 @@ export function InvoicesView() {
                   const lineCur = line.currency || form.currency;
                   const lineTotal = rate * qty;
                   return (
-                    <div key={i} style={{ marginBottom: 6 }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 0.5fr 0.9fr 0.75fr 0.8fr 1fr auto', gap: 4 }}>
-                        <input value={line.description} onChange={e => setLine(i, 'description', e.target.value)} placeholder="Part / service description"
-                          style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 8px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
-                        <div style={{ display: 'flex', gap: 3 }}>
-                          <input value={line.laoDescription} onChange={e => setLine(i, 'laoDescription', e.target.value)} placeholder="ລາຍລະອຽດ..."
-                            style={{ flex: 1, border: '1px solid var(--line)', borderRadius: 6, padding: '7px 8px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)', minWidth: 0 }} />
+                    <div key={i} className="est-line">
+                      <div className="est-cell est-cell-desc">
+                        <span className="est-cell-label">Description (EN)</span>
+                        <input aria-label="Description (EN)" value={line.description} onChange={e => setLine(i, 'description', e.target.value)} placeholder="Part / service description" />
+                        <div className="est-line-sub">
+                          <select className="est-line-type" aria-label="Line type" value={line.type ?? ''} onChange={e => setLine(i, 'type', e.target.value)}
+                            style={{ color: line.type ? 'var(--text)' : 'var(--muted)' }}>
+                            <option value="">Type…</option>
+                            {LINE_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                          </select>
+                          <input className="est-line-note" aria-label="Note" value={line.note} onChange={e => setLine(i, 'note', e.target.value)} placeholder="Note / ref # (optional)" />
+                        </div>
+                      </div>
+                      <div className="est-cell est-cell-desc">
+                        <span className="est-cell-label">ລາຍລະອຽດ (ລາວ)</span>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <input aria-label="Description (Lao)" value={line.laoDescription} onChange={e => setLine(i, 'laoDescription', e.target.value)} placeholder="ລາຍລະອຽດ..." />
                           <button type="button" title={aiTranslation ? 'Translate English ⇄ Lao (AI)' : 'Auto-translate to Lao'}
                             onClick={async () => {
                               const patch = await translateLineTexts(line, aiTranslation);
                               if (!patch) return;
                               setForm(f => ({ ...f, lines: f.lines.map((l, idx) => idx !== i ? l : { ...l, ...patch }) }));
                             }}
-                            style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid var(--line)', background: 'var(--surface-soft)', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap', color: 'var(--muted)' }}>🌐</button>
+                            style={{ padding: '4px 9px', borderRadius: 8, border: '1px solid var(--line)', background: 'var(--surface-soft)', cursor: 'pointer', fontSize: 15, flexShrink: 0, color: 'var(--muted)' }}>🌐</button>
                         </div>
-                        <input type="text" inputMode="numeric" value={line.qty} onChange={e => setLine(i, 'qty', e.target.value)} placeholder="1"
-                          style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 6px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
-                        <input type="text" inputMode="decimal" value={line.cost} onChange={e => setLine(i, 'cost', e.target.value)} placeholder="Cost"
-                          style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 6px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
-                        <input type="text" inputMode="decimal" value={line.markup} onChange={e => setLine(i, 'markup', e.target.value)} placeholder="0"
-                          style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 6px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
-                        <select value={line.currency} onChange={e => setLine(i, 'currency', e.target.value)}
-                          style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 4px', fontSize: 11, background: 'var(--surface)', color: 'var(--text)' }}>
+                      </div>
+                      <div className="est-cell">
+                        <span className="est-cell-label">Qty</span>
+                        <input aria-label="Qty" type="text" inputMode="decimal" value={line.qty} onChange={e => setLine(i, 'qty', e.target.value)} placeholder="1" />
+                      </div>
+                      <div className="est-cell">
+                        <span className="est-cell-label">Cost</span>
+                        <input aria-label="Cost" type="text" inputMode="decimal" value={line.cost} onChange={e => setLine(i, 'cost', e.target.value)} placeholder="Cost" />
+                      </div>
+                      <div className="est-cell">
+                        <span className="est-cell-label">Markup %</span>
+                        <input aria-label="Markup %" type="text" inputMode="decimal" value={line.markup} onChange={e => setLine(i, 'markup', e.target.value)} placeholder="0" />
+                      </div>
+                      <div className="est-cell">
+                        <span className="est-cell-label">Currency</span>
+                        <select aria-label="Line currency" value={line.currency} onChange={e => setLine(i, 'currency', e.target.value)}>
                           <option value="">— same —</option>
                           {[...CURRENCIES].sort((a, b) => {
                             const order = ['USD', 'THB', 'LAK'];
@@ -1277,28 +1299,22 @@ export function InvoicesView() {
                             return 0;
                           }).map(c => <option key={c.code} value={c.code}>{c.code}</option>)}
                         </select>
-                        <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 6px', fontSize: 12, background: 'var(--surface-soft)', color: lineTotal < 0 ? '#22c55e' : lineCur !== form.currency ? '#d97706' : 'var(--text)', fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                      </div>
+                      <div className="est-cell">
+                        <span className="est-cell-label">Line Total</span>
+                        <div className="est-line-total" style={{ color: lineTotal < 0 ? '#22c55e' : lineCur !== form.currency ? '#d97706' : 'var(--text)' }}>
                           {lineTotal !== 0 ? formatMoney(lineTotal, lineCur) : '—'}
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                          <button type="button" title="Move up" disabled={i === 0}
-                            onClick={() => setForm(f => { const ls = [...f.lines]; [ls[i-1], ls[i]] = [ls[i], ls[i-1]]; return { ...f, lines: ls }; })}
-                            style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 4, color: i === 0 ? 'var(--line)' : 'var(--muted)', cursor: i === 0 ? 'default' : 'pointer', fontSize: 10, padding: '1px 5px', lineHeight: 1 }}>▲</button>
-                          <button type="button" title="Move down" disabled={i === form.lines.length - 1}
-                            onClick={() => setForm(f => { const ls = [...f.lines]; [ls[i], ls[i+1]] = [ls[i+1], ls[i]]; return { ...f, lines: ls }; })}
-                            style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 4, color: i === form.lines.length - 1 ? 'var(--line)' : 'var(--muted)', cursor: i === form.lines.length - 1 ? 'default' : 'pointer', fontSize: 10, padding: '1px 5px', lineHeight: 1 }}>▼</button>
-                          <button type="button" title="Remove line" onClick={() => removeLine(i)}
-                            style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 14, padding: '1px 3px', lineHeight: 1 }}>✕</button>
-                        </div>
                       </div>
-                      <div style={{ display: 'flex', gap: 4, marginTop: 3, width: 'calc(100% - 32px)' }}>
-                        <select aria-label="Line type" value={line.type ?? ''} onChange={e => setLine(i, 'type', e.target.value)}
-                          style={{ border: '1px solid var(--line)', borderRadius: 4, padding: '3px 4px', fontSize: 10, background: 'var(--surface)', color: line.type ? 'var(--text)' : 'var(--muted)' }}>
-                          <option value="">Type…</option>
-                          {LINE_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                        </select>
-                        <input value={line.note} onChange={e => setLine(i, 'note', e.target.value)} placeholder="Note / ref # (optional)"
-                          style={{ flex: 1, minWidth: 0, border: '1px solid var(--line)', borderRadius: 4, padding: '3px 8px', fontSize: 10, background: 'var(--surface)', color: 'var(--muted)' }} />
+                      <div className="est-line-actions">
+                        <button type="button" title="Move up" disabled={i === 0}
+                          onClick={() => setForm(f => { const ls = [...f.lines]; [ls[i-1], ls[i]] = [ls[i], ls[i-1]]; return { ...f, lines: ls }; })}
+                          style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 4, color: i === 0 ? 'var(--line)' : 'var(--muted)', cursor: i === 0 ? 'default' : 'pointer', fontSize: 10, padding: '1px 5px', lineHeight: 1 }}>▲</button>
+                        <button type="button" title="Move down" disabled={i === form.lines.length - 1}
+                          onClick={() => setForm(f => { const ls = [...f.lines]; [ls[i], ls[i+1]] = [ls[i+1], ls[i]]; return { ...f, lines: ls }; })}
+                          style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 4, color: i === form.lines.length - 1 ? 'var(--line)' : 'var(--muted)', cursor: i === form.lines.length - 1 ? 'default' : 'pointer', fontSize: 10, padding: '1px 5px', lineHeight: 1 }}>▼</button>
+                        <button type="button" title="Remove line" onClick={() => removeLine(i)}
+                          style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 14, padding: '1px 3px', lineHeight: 1 }}>✕</button>
                       </div>
                     </div>
                   );
@@ -1433,6 +1449,7 @@ export function InvoicesView() {
             </form>
           )}
 
+          {!showForm && (<>
           {loading && <p style={{ color: 'var(--muted)' }}>Loading invoices…</p>}
           {!loading && filtered.length === 0 && (
             <p style={{ color: 'var(--muted)', textAlign: 'center', padding: 20 }}>
@@ -1484,6 +1501,7 @@ export function InvoicesView() {
             onPrev={invPage.prevPage} onNext={invPage.nextPage}
             onFirst={invPage.goToFirst} onLast={invPage.goToLast} onPage={invPage.setPage}
           />
+          </>)}
         </Panel>
 
         {/* ── Right: Invoice Detail ── */}
@@ -1823,7 +1841,7 @@ export function InvoicesView() {
             </form>
           </div>
         )}
-        {selected && totals && (
+        {!showForm && selected && totals && (
           <div>
             {/* Action bar */}
             <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>

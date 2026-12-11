@@ -1995,7 +1995,7 @@ tr:nth-child(even) {
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   Estimate line items
+   Estimate and invoice line items
    Sized by the width of the form itself, not the window, so the row
    stays typeable whether or not the sidebar is open. Every field may
    shrink (min-width: 0): browsers give an <input> a default width of
@@ -2043,9 +2043,18 @@ tr:nth-child(even) {
 .est-cell select { padding-inline: 6px; }
 .est-cell .est-line-type {
   width: auto;
+  flex-shrink: 0;
   align-self: flex-start;
   min-height: 0;
   padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+/* The small type + note row under an invoice line's description. */
+.est-line-sub { display: flex; gap: 4px; }
+.est-cell .est-line-note {
+  min-height: 0;
+  padding: 3px 8px;
   border-radius: 6px;
   font-size: 12px;
 }
@@ -2094,5 +2103,6 @@ tr:nth-child(even) {
     gap: 8px;
   }
   .est-cell input,
-  .est-cell select { font-size: 16px; } /* prevent iOS auto-zoom on focus */
+  .est-cell select,
+  .est-cell .est-line-note { font-size: 16px; } /* prevent iOS auto-zoom on focus */
 }
