@@ -1,3 +1,5 @@
+import { isD1Shop } from './d1Shops';
+
 /**
  * Tax rates are stored as fractions (6.35% is 0.0635) on shop_settings,
  * estimates and invoices, and typed and shown as percentages.
@@ -29,16 +31,10 @@ export function formatTaxPercent(rate: number | null | undefined): string {
 
 /**
  * D1 Imports charges no tax on estimates or invoices (owner, 2026-12-11).
- * Every other shop uses the rate it set in Settings. A test keeps this list
- * the same as the D1 list in lib/api/writes.ts.
+ * Every other shop uses the rate it set in Settings.
  */
-export const TAX_FREE_SHOP_IDS: ReadonlySet<string> = new Set([
-  '38d55fae-741b-4bac-b520-f96eed65bf38',
-  '90b72748-bf01-4456-999f-f4ba48091606',
-]);
-
 export function isTaxFreeShop(shopId: string | null | undefined): boolean {
-  return !!shopId && TAX_FREE_SHOP_IDS.has(shopId);
+  return isD1Shop(shopId);
 }
 
 /**
