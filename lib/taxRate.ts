@@ -27,6 +27,29 @@ export function formatTaxPercent(rate: number | null | undefined): string {
   return String(taxRateToPercent(rate));
 }
 
+/**
+ * D1 Imports charges no tax on estimates or invoices (owner, 2026-12-11).
+ * Every other shop uses the rate it set in Settings. A test keeps this list
+ * the same as the D1 list in lib/api/writes.ts.
+ */
+export const TAX_FREE_SHOP_IDS: ReadonlySet<string> = new Set([
+  '38d55fae-741b-4bac-b520-f96eed65bf38',
+  '90b72748-bf01-4456-999f-f4ba48091606',
+]);
+
+export function isTaxFreeShop(shopId: string | null | undefined): boolean {
+  return !!shopId && TAX_FREE_SHOP_IDS.has(shopId);
+}
+
+/**
+ * The tax rate a NEW estimate or invoice gets: none for a tax-free shop,
+ * otherwise the rate given. Not for reading saved documents: one already
+ * issued with tax keeps the total the customer was given.
+ */
+export function newDocumentTaxRate(shopId: string | null | undefined, rate: number): number {
+  return isTaxFreeShop(shopId) ? 0 : rate;
+}
+
 /** Tax on a taxable amount at a stored rate, to the cent. */
 export function taxAmount(taxable: number, rate: number | null | undefined): number {
   const r = Number(rate);

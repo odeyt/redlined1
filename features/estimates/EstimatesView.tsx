@@ -14,7 +14,7 @@ import { useAppDispatch, useAppState } from '@/lib/store';
 import { FilterPills } from '@/components/FilterPills';
 import { Panel } from '@/components/Panel';
 import { DecimalInput } from '@/components/DecimalInput';
-import { taxRateToPercent, percentToTaxRate, formatTaxPercent, taxAmount } from '@/lib/taxRate';
+import { taxRateToPercent, percentToTaxRate, formatTaxPercent, taxAmount, isTaxFreeShop, newDocumentTaxRate } from '@/lib/taxRate';
 import {
   fetchEstimates, createEstimate, updateEstimate, approveEstimate,
   deleteEstimate, nextEstimateNumber, calculateEstimateTotals, cloneEstimate,
@@ -257,7 +257,7 @@ export function EstimatesView() {
     // D1 Imports bills in baht; every other shop starts in dollars.
     const defaultCurrency = isD1Shop ? 'THB' : 'USD';
     // The shop's default tax rate from Settings; it was never applied here.
-    setForm({ ...EMPTY_FORM, estimateNumber: num, lines: [{ ...EMPTY_LINE }, { ...LABOR_LINE }], currency: defaultCurrency, customerName: customer?.name ?? '', customerId: customer?.id ?? '', taxRate: shopSettings?.defaultTaxRate ?? 0 });
+    setForm({ ...EMPTY_FORM, estimateNumber: num, lines: [{ ...EMPTY_LINE }, { ...LABOR_LINE }], currency: defaultCurrency, customerName: customer?.name ?? '', customerId: customer?.id ?? '', taxRate: newDocumentTaxRate(getShopId(), shopSettings?.defaultTaxRate ?? 0) });
     setEditingId(null);
     setCustQuery(customer?.name ?? '');
     setVehQuery('');
@@ -1091,10 +1091,12 @@ export function EstimatesView() {
                   <label>Discount ({form.currency})</label>
                   <DecimalInput value={form.discount || 0} onValueChange={n => setForm(f => ({ ...f, discount: n }))} placeholder="0.00" />
                 </div>
-                <div className="login-field">
+                {/* D1 Imports charges no tax, so there is nothing to enter. Shown only
+                    on an older estimate saved with tax, so it can be cleared. */}
+                {(!isTaxFreeShop(getShopId()) || form.taxRate > 0) && <div className="login-field">
                   <label>Tax Rate (%)</label>
                   <DecimalInput value={taxRateToPercent(form.taxRate)} max={100} onValueChange={n => setForm(f => ({ ...f, taxRate: percentToTaxRate(n) }))} placeholder="0" />
-                </div>
+                </div>}
               </div>
 
               {/* Live running total — updates instantly as form changes */}

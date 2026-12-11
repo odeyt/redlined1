@@ -31,7 +31,7 @@ jest.mock('@/lib/domain/payments', () => {
 });
 
 const ORG = 'org-1';
-const SHOP = '90b72748-bf01-4456-999f-f4ba48091606';   // a D1 shop: THB default
+const SHOP = '90b72748-bf01-4456-999f-f4ba48091606';   // a D1 shop: THB default, no tax
 const OTHER = 'shop-other';
 const KEY_CRM = 'rl_live_' + '1'.repeat(32);            // read + write
 const KEY_READONLY = 'rl_live_' + '2'.repeat(32);       // Wally Bot
@@ -125,10 +125,10 @@ describe('creating a draft estimate', () => {
     expect(r.status).toBe(201);
     expect(r.body.data).toMatchObject({
       number: 'EST-0011', status: 'draft', customer_id: CUSTOMER, customer_name: 'Somchai',
-      vehicle: '2019 Toyota Hilux', currency: 'THB', tax_rate: 0.1, discount: 0, created_via: 'api',
+      vehicle: '2019 Toyota Hilux', currency: 'THB', tax_rate: 0, discount: 0, created_via: 'api',
     });
-    // 500 THB × 1.1; the USD line is reported, not added.
-    expect(r.body.data.totals).toMatchObject({ subtotal: 500, total: 550, line_totals_by_currency: { THB: 500, USD: 20 } });
+    // No tax at a D1 shop, though Settings says 10%; the USD line is reported, not added.
+    expect(r.body.data.totals).toMatchObject({ subtotal: 500, total: 500, line_totals_by_currency: { THB: 500, USD: 20 } });
 
     const row = fake.tables.estimates.find(e => e.estimate_number === 'EST-0011')!;
     expect(row).toMatchObject({ status: 'Draft', shop_id: SHOP, created_via: 'api', created_by_api_key_id: 'k-crm' });
@@ -289,8 +289,8 @@ describe('converting an estimate', () => {
       number: 'INV-0101', status: 'draft', estimate_id: APPROVED_EST, currency: 'THB', created_via: 'api',
       notes: 'Converted from EST-0006. Front brakes',
     });
-    // Copied like the staff screen: discount and tax from the estimate.
-    expect(r.body.data.invoice.totals).toMatchObject({ subtotal: 2000, discount: 50, total: 2145 });
+    // Discount copied from the estimate; its 10% tax is not, at a D1 shop.
+    expect(r.body.data.invoice.totals).toMatchObject({ subtotal: 2000, discount: 50, total: 1950 });
     // Cost stays on the stored invoice line for the shop, never in the response.
     expect(JSON.stringify(r.body)).not.toMatch(/"cost"|"markup"/);
     expect(fake.tables.invoices.find(i => i.number === 'INV-0101')!.lines).toEqual(
@@ -349,7 +349,7 @@ describe('draft invoices', () => {
       body: { customer_id: CUSTOMER, lines: [{ description: 'Tyres', qty: 4, rate: 900 }], due_date: '2026-12-15' }, idem: 'i-1',
     });
     expect(r.status).toBe(201);
-    expect(r.body.data).toMatchObject({ status: 'draft', number: 'INV-0101', due_date: '2026-12-15', amount_paid: 0, balance_due: 3960 });
+    expect(r.body.data).toMatchObject({ status: 'draft', number: 'INV-0101', due_date: '2026-12-15', amount_paid: 0, balance_due: 3600 });
     expect(fake.tables.invoices.find(i => i.number === 'INV-0101')).toMatchObject({ status: 'Draft', created_via: 'api' });
   });
 
