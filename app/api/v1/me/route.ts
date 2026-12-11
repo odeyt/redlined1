@@ -16,6 +16,7 @@ export const GET = withApi(
     scopes: [
       'customers:read', 'customers:write', 'vehicles:read', 'vehicles:write',
       'appointments:read', 'appointments:write', 'estimates:read', 'invoices:read',
+      'job_cards:read', 'job_cards:write', 'repair_orders:read', 'payments:read',
     ],
     scopeMode: 'any',
     flag: 'api_v1_documents',

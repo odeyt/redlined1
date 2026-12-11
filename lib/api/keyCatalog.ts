@@ -7,13 +7,26 @@ import { API_SCOPES, isApiScope, type ApiScope } from './scopes';
 
 /**
  * Ready-made scope sets, matching the rollout the owner approved: Wally Bot
- * reads only; the CRM bot may also write drafts and fetch PDFs.
+ * reads only; the CRM bot may also write drafts and fetch PDFs. The two Hermes
+ * presets are the shop bot: one reads, the other also does intake and drafts.
  */
-export const SCOPE_PRESETS: Record<'read_only' | 'draft_writer', readonly ApiScope[]> = {
+export const SCOPE_PRESETS: Record<
+  'read_only' | 'draft_writer' | 'hermes_read_only' | 'hermes', readonly ApiScope[]
+> = {
   read_only: ['customers:read', 'vehicles:read', 'estimates:read', 'invoices:read'],
   draft_writer: [
     'customers:read', 'vehicles:read', 'estimates:read', 'invoices:read',
     'estimates:write', 'invoices:write', 'pdf:read',
+  ],
+  hermes_read_only: [
+    'customers:read', 'vehicles:read', 'estimates:read', 'invoices:read',
+    'job_cards:read', 'repair_orders:read', 'payments:read',
+  ],
+  hermes: [
+    'customers:read', 'customers:write', 'vehicles:read', 'vehicles:write',
+    'estimates:read', 'estimates:write', 'invoices:read', 'invoices:write',
+    'job_cards:read', 'job_cards:write', 'repair_orders:read', 'payments:read',
+    'documents:tax',
   ],
 };
 

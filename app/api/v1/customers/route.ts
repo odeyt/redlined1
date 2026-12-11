@@ -1,6 +1,7 @@
 /**
  * GET  /api/v1/customers  — list, tenant-scoped, paginated
- * POST /api/v1/customers  — create, idempotent
+ * POST /api/v1/customers  — create, idempotent; ?on_duplicate=return gives back
+ *                           the customer who already has this phone
  *
  * Customers first, deliberately: nothing here moves money, so a mistake in the
  * auth or tenancy layer costs a leaked contact record rather than a wrong
@@ -13,6 +14,7 @@ import { withApi, apiSuccess, type ApiContext } from '@/lib/api/handler';
 import { ApiError } from '@/lib/api/errors';
 import { createCustomerDomain } from '@/lib/domain/customers';
 import { reserveIdempotency, completeReservation, releaseReservation, hashRequest } from '@/lib/api/idempotency';
+import { findByPhone, returnsDuplicates } from '@/lib/api/duplicates';
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 25;
@@ -112,6 +114,8 @@ export const POST = withApi(
       });
     }
 
+    const wantsExisting = returnsDuplicates(new URL(ctx.request.url));
+
     const idempotencyKey = ctx.request.headers.get('idempotency-key');
     const requestHash = hashRequest(parsed.data);
 
@@ -130,9 +134,12 @@ export const POST = withApi(
     const customers = createCustomerDomain({ db: ctx.db, context: ctx.domain });
 
     let created;
+    let duplicate = false;
     try {
+      const existing = wantsExisting ? findByPhone(await customers.list(), parsed.data.phone) : null;
+      duplicate = existing !== null;
       // The domain writes shop_id from context.shopId and writes the audit row.
-      created = await customers.create(parsed.data);
+      created = existing ?? await customers.create(parsed.data);
     } catch (err) {
       if (idempotencyKey) {
         await releaseReservation(ctx.db, ctx.principal.keyId, ENDPOINT, idempotencyKey);
@@ -142,9 +149,9 @@ export const POST = withApi(
 
     const body = present(created);
     if (idempotencyKey) {
-      await completeReservation(ctx.db, ctx.principal.keyId, ENDPOINT, idempotencyKey, 201, body);
+      await completeReservation(ctx.db, ctx.principal.keyId, ENDPOINT, idempotencyKey, duplicate ? 200 : 201, body);
     }
 
-    return apiSuccess(body, ctx.requestId, undefined, 201);
+    return apiSuccess(body, ctx.requestId, duplicate ? { duplicate: true } : undefined, duplicate ? 200 : 201);
   },
 );

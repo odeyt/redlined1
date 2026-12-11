@@ -848,6 +848,85 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/job-cards:
+    get:
+      summary: List job cards (behind api_v1_shop_ops; job_cards:read)
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [open, closed], default: open } }
+        - { name: checked_in_since, in: query, schema: { type: string, format: date-time } }
+        - { name: closed_since, in: query, schema: { type: string, format: date-time } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: A page of job cards. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      summary: Open a Booked job card (behind api_v1_shop_ops; job_cards:write)
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [customer_id, vehicle_id, concern]
+              properties:
+                customer_id: { type: string, example: C-1789703178771 }
+                vehicle_id: { type: string, format: uuid }
+                concern: { type: string, maxLength: 2000 }
+                service_type: { type: string, maxLength: 200, default: General Service }
+                technicians: { type: array, maxItems: 10, items: { type: string } }
+      responses:
+        '201': { description: The job card. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/job-cards/{id}:
+    get:
+      summary: One job card, open or closed (behind api_v1_shop_ops; job_cards:read)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The job card. }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/repair-orders:
+    get:
+      summary: List repair orders (behind api_v1_shop_ops; repair_orders:read)
+      parameters:
+        - name: status
+          in: query
+          description: A status, or "active" for everything not complete, closed or void.
+          schema: { type: string, enum: [active, open, in_progress, pending_parts, pending_approval, complete, closed, void] }
+        - { name: customer_id, in: query, schema: { type: string } }
+        - { name: opened_since, in: query, schema: { type: string, format: date-time } }
+        - { name: closed_since, in: query, schema: { type: string, format: date-time } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: A page of repair orders. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/payments:
+    get:
+      summary: List the payment ledger (behind api_v1_shop_ops; payments:read)
+      parameters:
+        - { name: paid_since, in: query, schema: { type: string, format: date-time } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: A page of ledger entries. A reversal is negative. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/estimates/{id}/pdf:
     get:
       tags: [Estimates]

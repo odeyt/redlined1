@@ -2,9 +2,10 @@
  * API v1 draft writes: request bodies, tenant checks, shop defaults,
  * required idempotency and error mapping (docs/api/PLAN.md phase 4).
  *
- * The bodies are `.strict()`: status, totals, discount, tax_rate, cost,
- * markup, shop_id and anything else not named here is rejected with 422, so a
- * key cannot discover a field that quietly does something.
+ * The bodies are `.strict()`: status, totals, discount, cost, markup, shop_id
+ * and anything else not named here is rejected with 422, so a key cannot
+ * discover a field that quietly does something. `tax_rate` is accepted only
+ * from a key holding documents:tax, and is the same 422 for any other.
  */
 import { z } from 'zod';
 import { ApiError } from './errors';
@@ -36,7 +37,11 @@ const customerIdField = z.string().regex(CUSTOMER_ID, 'Must be a customer id, su
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.');
 const currency = z.enum(DOCUMENT_CURRENCIES);
 
+/** A fraction: 0 is no tax, 0.08 is 8%. Capped so 8 is never read as 800%. */
+const taxRate = z.number().finite().min(0).max(0.3);
+
 const line = z.object({
+  type: z.enum(['parts', 'labor', 'other']).optional(),
   description: z.string().trim().min(1).max(500),
   lao_description: z.string().trim().max(500).optional(),
   note: z.string().trim().max(500).optional(),
@@ -53,6 +58,7 @@ export const estimateCreateBody = z.object({
   currency: currency.optional(),
   lines,
   notes: z.string().trim().max(2000).optional(),
+  tax_rate: taxRate.optional(),
   valid_until: date.optional(),
 }).strict();
 
@@ -62,6 +68,7 @@ export const estimatePatchBody = z.object({
   currency: currency.optional(),
   lines: lines.optional(),
   notes: z.string().trim().max(2000).optional(),
+  tax_rate: taxRate.optional(),
   valid_until: date.nullable().optional(),
 }).strict().refine(b => Object.keys(b).length > 0, { message: 'Send at least one field to change.' });
 
@@ -71,6 +78,7 @@ export const invoiceCreateBody = z.object({
   currency: currency.optional(),
   lines,
   notes: z.string().trim().max(2000).optional(),
+  tax_rate: taxRate.optional(),
   due_date: date.optional(),
 }).strict();
 
@@ -80,11 +88,13 @@ export const invoicePatchBody = z.object({
   currency: currency.optional(),
   lines: lines.optional(),
   notes: z.string().trim().max(2000).optional(),
+  tax_rate: taxRate.optional(),
   due_date: date.nullable().optional(),
 }).strict().refine(b => Object.keys(b).length > 0, { message: 'Send at least one field to change.' });
 
 export function toDraftLines(input: z.infer<typeof lines>): DraftLine[] {
   return input.map(l => ({
+    ...(l.type ? { type: l.type } : {}),
     description: l.description,
     note: l.note ?? '',
     qty: l.qty,
@@ -154,16 +164,34 @@ export async function shopDraftDefaults(ctx: ApiContext): Promise<{ taxRate: num
   return { taxRate, currency: THB_DEFAULT_SHOP_IDS.has(shopId) ? 'THB' : 'USD' };
 }
 
+/**
+ * The tax rate a key asked for, or undefined when it asked for none.
+ *
+ * A key without documents:tax gets the 422 every unknown field gets, which is
+ * what it got before this field existed (owner decision Q4, 2026-11-24).
+ */
+export function requestedTaxRate(ctx: ApiContext, body: { tax_rate?: number }): number | undefined {
+  if (body.tax_rate === undefined) return undefined;
+  if (!ctx.principal.scopes.includes('documents:tax')) {
+    throw new ApiError('VALIDATION_FAILED', {
+      issues: [{ path: 'tax_rate', message: 'This key may not set a tax rate.' }],
+    });
+  }
+  return body.tax_rate;
+}
+
 /** PATCH body → domain patch, with the customer/vehicle resolved in-tenant. */
 export async function toDraftPatch(
   ctx: ApiContext,
   body: {
     customer_id?: string; vehicle_id?: string | null; currency?: string;
-    lines?: z.infer<typeof lines>; notes?: string; valid_until?: string | null; due_date?: string | null;
+    lines?: z.infer<typeof lines>; notes?: string; tax_rate?: number; valid_until?: string | null; due_date?: string | null;
   },
   currentCustomerId: string,
 ): Promise<DraftPatch> {
   const patch: DraftPatch = {};
+  const tax = requestedTaxRate(ctx, body);
+  if (tax !== undefined) patch.taxRate = tax;
   if (body.customer_id !== undefined || body.vehicle_id !== undefined) {
     const customerId = body.customer_id ?? currentCustomerId;
     if (!customerId) {

@@ -138,6 +138,7 @@ export function money(n: number): number {
 }
 
 interface AnyLine {
+  type?: string;
   description: string;
   laoDescription?: string;
   note: string;
@@ -149,6 +150,7 @@ interface AnyLine {
 /** The public line. An allowlist: anything not named here never leaves. */
 export function presentLine(l: AnyLine, documentCurrency: string) {
   return {
+    ...(l.type ? { type: l.type } : {}),
     description: l.description ?? '',
     lao_description: l.laoDescription ?? '',
     note: l.note ?? '',

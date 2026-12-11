@@ -1,6 +1,8 @@
 /**
  * GET  /api/v1/vehicles  — list, tenant-scoped, paginated, searchable
- * POST /api/v1/vehicles  — create, idempotent
+ *                          (?vin= and ?plate= match exactly, ?search= loosely)
+ * POST /api/v1/vehicles  — create, idempotent; ?on_duplicate=return gives back
+ *                          the vehicle that already has this VIN
  *
  * Same shape as the customers slice, deliberately: the auth, tenancy,
  * idempotency and rate-limit machinery is the machinery that was proven in
@@ -9,8 +11,9 @@
 import { z } from 'zod';
 import { withApi, apiSuccess, type ApiContext } from '@/lib/api/handler';
 import { ApiError } from '@/lib/api/errors';
-import { createVehicleDomain, VehicleError, type DomainVehicle } from '@/lib/domain/vehicles';
+import { createVehicleDomain, normalizeVin, VehicleError, type DomainVehicle } from '@/lib/domain/vehicles';
 import { reserveIdempotency, completeReservation, releaseReservation, hashRequest } from '@/lib/api/idempotency';
+import { findByVin, plateKey, returnsDuplicates } from '@/lib/api/duplicates';
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 25;
@@ -92,8 +95,13 @@ export const GET = withApi({ scopes: ['vehicles:read'] }, async (ctx: ApiContext
   const page = Math.max(Number(url.searchParams.get('page') ?? 1) || 1, 1);
   const search = (url.searchParams.get('search') ?? '').trim().toUpperCase();
 
+  const vin = normalizeVin(url.searchParams.get('vin'));
+  const plate = plateKey(url.searchParams.get('plate'));
+
   const vehicles = createVehicleDomain({ db: ctx.db, context: ctx.domain });
-  const all = await vehicles.list();
+  const all = (await vehicles.list())
+    .filter(v => !vin || normalizeVin(v.vin) === vin)
+    .filter(v => !plate || plateKey(v.plate) === plate);
 
   // Filtered in memory, on fields the caller may already read. Pushing a
   // caller-supplied string into a SQL filter is how an ilike pattern becomes a
@@ -135,6 +143,8 @@ export const POST = withApi(
       });
     }
 
+    const wantsExisting = returnsDuplicates(new URL(ctx.request.url));
+
     const idempotencyKey = ctx.request.headers.get('idempotency-key');
     const requestHash = hashRequest(parsed.data);
 
@@ -151,10 +161,15 @@ export const POST = withApi(
     const vehicles = createVehicleDomain({ db: ctx.db, context: ctx.domain });
 
     let created: DomainVehicle;
+    let duplicate = false;
     try {
+      const existing = wantsExisting
+        ? findByVin(await vehicles.list(), parsed.data.vin, ctx.domain.shopId)
+        : null;
+      duplicate = existing !== null;
       // The domain verifies customerId against context.shopIds before it
       // attaches anything, so a foreign customer never reaches the insert.
-      created = await vehicles.create(parsed.data);
+      created = existing ?? await vehicles.create(parsed.data);
     } catch (err) {
       // Release the reservation, or a corrected retry would be told the
       // original is still in progress forever.
@@ -166,8 +181,8 @@ export const POST = withApi(
 
     const body = present(created);
     if (idempotencyKey) {
-      await completeReservation(ctx.db, ctx.principal.keyId, ENDPOINT, idempotencyKey, 201, body);
+      await completeReservation(ctx.db, ctx.principal.keyId, ENDPOINT, idempotencyKey, duplicate ? 200 : 201, body);
     }
-    return apiSuccess(body, ctx.requestId, undefined, 201);
+    return apiSuccess(body, ctx.requestId, duplicate ? { duplicate: true } : undefined, duplicate ? 200 : 201);
   },
 );

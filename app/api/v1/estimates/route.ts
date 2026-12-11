@@ -15,7 +15,7 @@ import { createEstimateDomain } from '@/lib/domain/estimates';
 import { createDocumentDraftDomain } from '@/lib/domain/documentDrafts';
 import { ESTIMATE_STATUSES, parseDocumentListQuery, pageMeta, presentEstimate } from '@/lib/api/documents';
 import {
-  estimateCreateBody, readBody, resolveParty, shopDraftDefaults, toDraftLines, onceForIdempotencyKey,
+  estimateCreateBody, readBody, resolveParty, shopDraftDefaults, requestedTaxRate, toDraftLines, onceForIdempotencyKey,
 } from '@/lib/api/writes';
 
 export const GET = withApi(
@@ -33,6 +33,8 @@ export const POST = withApi(
   async (ctx: ApiContext) => {
     const body = await readBody(ctx.request, estimateCreateBody);
 
+    const tax = requestedTaxRate(ctx, body);
+
     const result = await onceForIdempotencyKey(ctx, 'POST /api/v1/estimates', body, async () => {
       const party = await resolveParty(ctx, body.customer_id, body.vehicle_id);
       const defaults = await shopDraftDefaults(ctx);
@@ -44,7 +46,7 @@ export const POST = withApi(
         lines: toDraftLines(body.lines),
         notes: body.notes ?? '',
         validUntil: body.valid_until ?? '',
-        taxRate: defaults.taxRate,
+        taxRate: tax ?? defaults.taxRate,
       });
       return { status: 201, body: presentEstimate(created) };
     });

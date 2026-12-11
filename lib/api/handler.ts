@@ -24,6 +24,7 @@ import { createDomainContext, type DomainContext } from '@/lib/domain/context';
 import { ApiError, API_ERRORS, type ApiErrorCode } from './errors';
 import { resolvePrincipal, requireScope, type ApiPrincipal } from './principal';
 import { isApiFlagOn, type ApiFlag } from './flags';
+import { isShopOpsKey, SHOP_OPS_FLAG } from './shopOps';
 
 /** Requests per key per window. Generous for a workshop integration. */
 const RATE_LIMIT = 120;
@@ -52,6 +53,8 @@ interface Options {
   scopeMode?: 'all' | 'any';
   /** Answer 404 unless this flag is on for every shop the key covers. */
   flag?: ApiFlag;
+  /** Refuse a shop-ops key (lib/api/shopOps.ts) whatever scopes it holds. */
+  refuseShopOpsKey?: boolean;
 }
 
 export function apiSuccess(data: unknown, requestId: string, meta?: Record<string, unknown>, status = 200) {
@@ -106,6 +109,17 @@ export function withApi(
       // row of its own, and its history must not switch the feature off.
       if (options.flag && !(await isApiFlagOn(db, options.flag, principal.activeShopIds))) {
         throw new ApiError('NOT_FOUND');
+      }
+
+      // A shop-ops key writes nothing at all while its flag is off, including
+      // on endpoints that have no flag of their own (customers, vehicles). So
+      // that one flag is the off switch for everything the bot can change.
+      if (options.requiresWriteShop && isShopOpsKey(principal)
+        && !(await isApiFlagOn(db, SHOP_OPS_FLAG, principal.activeShopIds))) {
+        throw new ApiError('NOT_FOUND');
+      }
+      if (options.refuseShopOpsKey && isShopOpsKey(principal)) {
+        throw new ApiError('FORBIDDEN', { reason: 'This key may only create and edit drafts.' });
       }
 
       if (options.scopeMode === 'any') {

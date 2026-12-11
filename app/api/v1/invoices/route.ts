@@ -16,7 +16,7 @@ import { createPaymentDomain } from '@/lib/domain/payments';
 import { createDocumentDraftDomain } from '@/lib/domain/documentDrafts';
 import { INVOICE_STATUSES, parseDocumentListQuery, pageMeta, presentInvoice } from '@/lib/api/documents';
 import {
-  invoiceCreateBody, readBody, resolveParty, shopDraftDefaults, toDraftLines, onceForIdempotencyKey,
+  invoiceCreateBody, readBody, resolveParty, shopDraftDefaults, requestedTaxRate, toDraftLines, onceForIdempotencyKey,
 } from '@/lib/api/writes';
 
 export const GET = withApi(
@@ -38,6 +38,8 @@ export const POST = withApi(
   async (ctx: ApiContext) => {
     const body = await readBody(ctx.request, invoiceCreateBody);
 
+    const tax = requestedTaxRate(ctx, body);
+
     const result = await onceForIdempotencyKey(ctx, 'POST /api/v1/invoices', body, async () => {
       const party = await resolveParty(ctx, body.customer_id, body.vehicle_id);
       const defaults = await shopDraftDefaults(ctx);
@@ -49,7 +51,7 @@ export const POST = withApi(
         lines: toDraftLines(body.lines),
         notes: body.notes ?? '',
         dueDate: body.due_date ?? '',
-        taxRate: defaults.taxRate,
+        taxRate: tax ?? defaults.taxRate,
       });
       return { status: 201, body: presentInvoice(created, []) };
     });
