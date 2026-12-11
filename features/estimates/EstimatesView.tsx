@@ -141,6 +141,7 @@ export function EstimatesView() {
   const custRef = useRef<HTMLDivElement>(null);
   const vehRef = useRef<HTMLDivElement>(null);
   const jcRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const [filterStatus, setFilterStatus] = useState('All');
   const [search, setSearch] = useState('');
   const [showPreview, setShowPreview] = useState(false);
@@ -190,6 +191,11 @@ export function EstimatesView() {
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
+  // The form replaces the list, so bring its top into view when it opens.
+  useEffect(() => {
+    if (showForm) formRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [showForm, editingId]);
+
   useEffect(() => {
     function handleOpenEstimate(e: Event) {
       const { estimateNumber } = (e as CustomEvent).detail ?? {};
@@ -207,13 +213,9 @@ export function EstimatesView() {
   // Open new form pre-filled when navigated from another module (e.g. Inspection → Estimate)
   useEffect(() => {
     if (!prefill?.customerName) return;
-    nextEstimateNumber().then(num => {
-      setForm(f => ({ ...f, estimateNumber: num, customerName: prefill.customerName ?? '', customerId: prefill.customerId ?? '' }));
-      setEditingId(null);
-      setShowForm(true);
-      setSelected(null);
-      dispatch({ type: 'CLEAR_PREFILL' });
-    }).catch(() => {});
+    openNewForm({ name: prefill.customerName, id: prefill.customerId ?? '' })
+      .then(() => dispatch({ type: 'CLEAR_PREFILL' }))
+      .catch(() => {});
   }, [prefill]);
 
   async function load() {
@@ -250,13 +252,14 @@ export function EstimatesView() {
 
   const LABOR_LINE: FormLine = { type: 'labor', description: 'Labor', laoDescription: 'ແຮງງານ', qty: '1', cost: '', markup: '', rate: '0', currency: '' };
 
-  async function openNewForm() {
+  async function openNewForm(customer?: { name: string; id: string }) {
     const num = await nextEstimateNumber();
+    // D1 Imports bills in baht; every other shop starts in dollars.
     const defaultCurrency = isD1Shop ? 'THB' : 'USD';
     // The shop's default tax rate from Settings; it was never applied here.
-    setForm({ ...EMPTY_FORM, estimateNumber: num, lines: [{ ...EMPTY_LINE }, { ...LABOR_LINE }], currency: defaultCurrency, taxRate: shopSettings?.defaultTaxRate ?? 0 });
+    setForm({ ...EMPTY_FORM, estimateNumber: num, lines: [{ ...EMPTY_LINE }, { ...LABOR_LINE }], currency: defaultCurrency, customerName: customer?.name ?? '', customerId: customer?.id ?? '', taxRate: shopSettings?.defaultTaxRate ?? 0 });
     setEditingId(null);
-    setCustQuery('');
+    setCustQuery(customer?.name ?? '');
     setVehQuery('');
     setJcQuery('');
     setShowForm(true);
@@ -727,12 +730,14 @@ export function EstimatesView() {
         </p>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 16, alignItems: 'start' }}>
+      {/* While an estimate is being written the form takes the whole screen: in
+          the left-hand list column its line items were too narrow to type in. */}
+      <div style={{ display: 'grid', gridTemplateColumns: showForm ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1.4fr)', gap: 16, alignItems: 'start' }}>
 
         {/* ── Left: Estimate List ── */}
-        <Panel title="Estimates" hint="Click an estimate to view details">
+        <Panel title="Estimates" hint={showForm ? undefined : 'Click an estimate to view details'}>
           {/* Most Recent banner */}
-          {estimates.length > 0 && (
+          {!showForm && estimates.length > 0 && (
             <div onClick={() => { setSelected(estimates[0]); setShowForm(false); }}
               style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', borderRadius: 10, background: 'rgba(204,0,0,0.07)', border: '1px solid rgba(204,0,0,0.25)', marginBottom: 12, cursor: 'pointer' }}>
               <div>
@@ -747,16 +752,18 @@ export function EstimatesView() {
             </div>
           )}
 
+          {!showForm && (<>
           <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" className="search" style={{ flex: 1, minWidth: 120 }} />
-            <button className="btn btn-primary" onClick={openNewForm}>+ New</button>
+            <button className="btn btn-primary" onClick={() => openNewForm()}>+ New</button>
           </div>
           <div style={{ marginBottom: 14 }}>
             <FilterPills statuses={['All', 'Draft', 'Sent', 'Approved', 'Declined', 'Converted', 'Void']} active={filterStatus} onChange={setFilterStatus} />
           </div>
+          </>)}
 
           {showForm && (
-            <form onSubmit={handleSave} style={{ background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: 10, padding: 18, marginBottom: 14 }}>
+            <form ref={formRef} onSubmit={handleSave} style={{ scrollMarginTop: 92, background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: 10, padding: 18, marginBottom: 14 }}>
               <h3 style={{ margin: '0 0 14px', fontSize: 15 }}>{editingId ? `✏️ Edit ${form.estimateNumber}` : 'New Estimate'}</h3>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
@@ -937,10 +944,10 @@ export function EstimatesView() {
               </div>
 
               {/* Line Items */}
-              <div style={{ marginBottom: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <div className="est-lines" style={{ marginBottom: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                   <label className="section-label" style={{ marginBottom: 0 }}>Line Items</label>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {/* Search Parts sits BESIDE Add Line rather than replacing
                         it. Manual entry is the fallback whenever a provider is
                         down, and it must never become the harder path. */}
@@ -972,9 +979,9 @@ export function EstimatesView() {
                     })}>+ Add Line</button>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 0.5fr 0.9fr 0.75fr 0.8fr 1fr auto', gap: 4, marginBottom: 4 }}>
-                  {['Description (EN)', 'ລາຍລະອຽດ (ລາວ)', 'Qty', 'Cost', 'Markup %', '', ratesFetching ? 'Line Total ⟳' : 'Line Total', ''].map((h, idx) => (
-                    <div key={idx} style={{ fontSize: 11, fontWeight: 600, color: idx === 6 && ratesFetching ? '#d97706' : 'var(--muted)', padding: '0 4px' }}>{h}</div>
+                <div className="est-line est-line-head">
+                  {['Description (EN)', 'ລາຍລະອຽດ (ລາວ)', 'Qty', 'Cost', 'Markup %', 'Currency', ratesFetching ? 'Line Total ⟳' : 'Line Total', ''].map((h, idx) => (
+                    <div key={idx} style={{ fontSize: 11, fontWeight: 600, color: idx === 6 && ratesFetching ? '#d97706' : 'var(--muted)', padding: '0 4px', minWidth: 0 }}>{h}</div>
                   ))}
                 </div>
                 {form.lines.map((line, i) => {
@@ -983,46 +990,64 @@ export function EstimatesView() {
                   const lineCur = line.currency || form.currency;
                   const lineTotal = rate * qty;
                   return (
-                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 0.5fr 0.9fr 0.75fr 0.8fr 1fr auto', gap: 4, marginBottom: 6 }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
-                      <input value={line.description} onChange={e => setLine(i, 'description', e.target.value)} placeholder="Part / service description" style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 8px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
-                      <select aria-label="Line type" value={line.type ?? ''}
+                  <div key={i} className="est-line">
+                    <div className="est-cell est-cell-desc">
+                      <span className="est-cell-label">Description (EN)</span>
+                      <input aria-label="Description (EN)" value={line.description} onChange={e => setLine(i, 'description', e.target.value)} placeholder="Part / service description" />
+                      <select className="est-line-type" aria-label="Line type" value={line.type ?? ''}
                         onChange={e => { const type = asLineType(e.target.value); setForm(f => ({ ...f, lines: f.lines.map((l, idx) => idx !== i ? l : { ...l, type }) })); }}
-                        style={{ alignSelf: 'flex-start', border: '1px solid var(--line)', borderRadius: 4, padding: '2px 4px', fontSize: 10, background: 'var(--surface)', color: line.type ? 'var(--text)' : 'var(--muted)' }}>
+                        style={{ color: line.type ? 'var(--text)' : 'var(--muted)' }}>
                         <option value="">Type…</option>
                         {LINE_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                       </select>
                     </div>
-                    <div style={{ display: 'flex', gap: 3 }}>
-                      <input value={line.laoDescription} onChange={e => setLine(i, 'laoDescription', e.target.value)} placeholder="ລາຍລະອຽດ..." style={{ flex: 1, border: '1px solid var(--line)', borderRadius: 6, padding: '7px 8px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
-                      <button type="button" title={aiTranslation ? 'Translate English ⇄ Lao (AI)' : 'Auto-translate to Lao'}
-                        onClick={async () => {
-                          const patch = await translateLineTexts(line, aiTranslation);
-                          if (!patch) return;
-                          setForm(f => ({ ...f, lines: f.lines.map((l, idx) => idx !== i ? l : { ...l, ...patch }) }));
-                        }}
-                        style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid var(--line)', background: 'var(--surface-soft)', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap', color: 'var(--muted)' }}>
-                        🌐
-                      </button>
+                    <div className="est-cell est-cell-desc">
+                      <span className="est-cell-label">ລາຍລະອຽດ (ລາວ)</span>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <input aria-label="Description (Lao)" value={line.laoDescription} onChange={e => setLine(i, 'laoDescription', e.target.value)} placeholder="ລາຍລະອຽດ..." />
+                        <button type="button" title={aiTranslation ? 'Translate English ⇄ Lao (AI)' : 'Auto-translate to Lao'}
+                          onClick={async () => {
+                            const patch = await translateLineTexts(line, aiTranslation);
+                            if (!patch) return;
+                            setForm(f => ({ ...f, lines: f.lines.map((l, idx) => idx !== i ? l : { ...l, ...patch }) }));
+                          }}
+                          style={{ padding: '4px 9px', borderRadius: 8, border: '1px solid var(--line)', background: 'var(--surface-soft)', cursor: 'pointer', fontSize: 15, flexShrink: 0, color: 'var(--muted)' }}>
+                          🌐
+                        </button>
+                      </div>
                     </div>
-                    <input type="text" inputMode="numeric" value={line.qty} onChange={e => setLine(i, 'qty', e.target.value)} placeholder="1" style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 6px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
-                    <input type="text" inputMode="decimal" value={line.cost} onChange={e => setLine(i, 'cost', e.target.value)} placeholder="Cost" style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 6px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
-                    <input type="text" inputMode="decimal" value={line.markup} onChange={e => setLine(i, 'markup', e.target.value)} placeholder="0" style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 6px', fontSize: 12, background: 'var(--surface)', color: 'var(--text)' }} />
-                    <select value={line.currency} onChange={e => setLine(i, 'currency', e.target.value)}
-                      style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 4px', fontSize: 11, background: 'var(--surface)', color: 'var(--text)' }}>
-                      <option value="">— same —</option>
-                      {[...CURRENCIES].sort((a, b) => {
-                        const order = ['USD', 'THB', 'LAK'];
-                        const ai = order.indexOf(a.code); const bi = order.indexOf(b.code);
-                        if (ai !== -1 && bi !== -1) return ai - bi;
-                        if (ai !== -1) return -1; if (bi !== -1) return 1;
-                        return 0;
-                      }).map(c => <option key={c.code} value={c.code}>{c.code}</option>)}
-                    </select>
-                    <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '7px 6px', fontSize: 12, background: 'var(--surface-soft)', color: lineTotal < 0 ? '#22c55e' : lineCur !== form.currency ? '#d97706' : 'var(--text)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3 }}>
-                      {lineTotal !== 0 ? formatMoney(lineTotal, lineCur) : '—'}
+                    <div className="est-cell">
+                      <span className="est-cell-label">Qty</span>
+                      <input aria-label="Qty" type="text" inputMode="decimal" value={line.qty} onChange={e => setLine(i, 'qty', e.target.value)} placeholder="1" />
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <div className="est-cell">
+                      <span className="est-cell-label">Cost</span>
+                      <input aria-label="Cost" type="text" inputMode="decimal" value={line.cost} onChange={e => setLine(i, 'cost', e.target.value)} placeholder="Cost" />
+                    </div>
+                    <div className="est-cell">
+                      <span className="est-cell-label">Markup %</span>
+                      <input aria-label="Markup %" type="text" inputMode="decimal" value={line.markup} onChange={e => setLine(i, 'markup', e.target.value)} placeholder="0" />
+                    </div>
+                    <div className="est-cell">
+                      <span className="est-cell-label">Currency</span>
+                      <select aria-label="Line currency" value={line.currency} onChange={e => setLine(i, 'currency', e.target.value)}>
+                        <option value="">— same —</option>
+                        {[...CURRENCIES].sort((a, b) => {
+                          const order = ['USD', 'THB', 'LAK'];
+                          const ai = order.indexOf(a.code); const bi = order.indexOf(b.code);
+                          if (ai !== -1 && bi !== -1) return ai - bi;
+                          if (ai !== -1) return -1; if (bi !== -1) return 1;
+                          return 0;
+                        }).map(c => <option key={c.code} value={c.code}>{c.code}</option>)}
+                      </select>
+                    </div>
+                    <div className="est-cell">
+                      <span className="est-cell-label">Line Total</span>
+                      <div className="est-line-total" style={{ color: lineTotal < 0 ? '#22c55e' : lineCur !== form.currency ? '#d97706' : 'var(--text)' }}>
+                        {lineTotal !== 0 ? formatMoney(lineTotal, lineCur) : '—'}
+                      </div>
+                    </div>
+                    <div className="est-line-actions">
                       <button type="button" title="Move up" disabled={i === 0}
                         onClick={() => setForm(f => { const ls = [...f.lines]; [ls[i-1], ls[i]] = [ls[i], ls[i-1]]; return { ...f, lines: ls }; })}
                         style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 4, color: i === 0 ? 'var(--line)' : 'var(--muted)', cursor: i === 0 ? 'default' : 'pointer', fontSize: 10, padding: '1px 5px', lineHeight: 1 }}>▲</button>
@@ -1063,7 +1088,7 @@ export function EstimatesView() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 10 }}>
                 <div className="login-field">
-                  <label>Discount ($)</label>
+                  <label>Discount ({form.currency})</label>
                   <DecimalInput value={form.discount || 0} onValueChange={n => setForm(f => ({ ...f, discount: n }))} placeholder="0.00" />
                 </div>
                 <div className="login-field">
@@ -1116,6 +1141,7 @@ export function EstimatesView() {
             </form>
           )}
 
+          {!showForm && (<>
           {loading && <p style={{ color: 'var(--muted)' }}>Loading estimates…</p>}
           {!loading && filtered.length === 0 && (
             <p style={{ color: 'var(--muted)', textAlign: 'center', padding: 20 }}>
@@ -1149,10 +1175,11 @@ export function EstimatesView() {
               );
             })}
           </div>
+          </>)}
         </Panel>
 
         {/* ── Right: Estimate Detail ── */}
-        {selected && totals && (
+        {!showForm && selected && totals && (
           <div>
             {/* Action bar */}
             <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>

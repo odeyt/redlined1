@@ -1993,3 +1993,106 @@ tr:nth-child(even) {
     grid-template-columns: 1fr;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   Estimate line items
+   Sized by the width of the form itself, not the window, so the row
+   stays typeable whether or not the sidebar is open. Every field may
+   shrink (min-width: 0): browsers give an <input> a default width of
+   about 20 characters, which pushed the columns over each other.
+   ═══════════════════════════════════════════════════════════════ */
+.est-lines { container-type: inline-size; }
+
+.est-line {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 2.4fr) minmax(0, 2.4fr) 64px 112px 84px 100px minmax(116px, 1fr) 30px;
+  gap: 6px;
+  margin-bottom: 10px;
+  align-items: start;
+}
+.est-line-head { margin-bottom: 4px; }
+
+.est-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.est-cell-label {
+  display: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.est-cell input,
+.est-cell select,
+.est-line-total {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 14px;
+  background: var(--surface);
+  color: var(--text);
+}
+.est-cell select { padding-inline: 6px; }
+.est-cell .est-line-type {
+  width: auto;
+  align-self: flex-start;
+  min-height: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.est-line-total {
+  display: flex;
+  align-items: center;
+  background: var(--surface-soft);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.est-line-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Medium: descriptions on one row, numbers under them, each labelled. */
+@container (max-width: 1100px) {
+  .est-line-head { display: none; }
+  .est-line {
+    grid-template-columns: repeat(10, minmax(0, 1fr)) 30px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .est-cell { grid-column: span 2; }
+  .est-cell-desc { grid-column: span 5; }
+  .est-cell-desc + .est-cell-desc { grid-column: span 6; }
+  .est-cell-label { display: block; }
+  .est-line-actions { align-self: end; }
+}
+
+/* Phone: one description per row, then three numbers across. */
+@container (max-width: 520px) {
+  .est-line { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .est-cell { grid-column: span 2; }
+  .est-cell-desc,
+  .est-cell-desc + .est-cell-desc { grid-column: 1 / -1; }
+  .est-cell:nth-child(6),
+  .est-cell:nth-child(7) { grid-column: span 3; }
+  .est-line-actions {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .est-cell input,
+  .est-cell select { font-size: 16px; } /* prevent iOS auto-zoom on focus */
+}
