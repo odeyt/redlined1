@@ -59,11 +59,11 @@ function fakeDb(opts: { row?: Record<string, unknown> | null; auditFails?: boole
   return { db, calls, rpcs };
 }
 
-function context(capabilities: string[] | null, type: 'user' | 'api' = 'user') {
+function context(capabilities: string[] | null, type: 'user' | 'api' = 'user', shopId = SHOP) {
   return createDomainContext({
     organizationId: ORG,
-    shopId: SHOP,
-    shopIds: [SHOP, MIRROR],
+    shopId,
+    shopIds: [shopId, MIRROR],
     actor: { userId: type === 'user' ? 'u1' : null, type, role: type === 'user' ? 'advisor' : 'api_key' },
     capabilities,
   });
@@ -110,6 +110,17 @@ describe('creating an estimate', () => {
     });
     expect(rpcs.map(r => r.fn)).toContain('record_audit_event');
     expect(rpcs.find(r => r.fn === 'record_audit_event')!.args.p_action).toBe('estimate.created');
+  });
+
+  it.each([
+    ['another shop keeps its tax rate', SHOP, 0.0635],
+    ['D1 Imports gets no tax', '38d55fae-741b-4bac-b520-f96eed65bf38', 0],
+    ['D1 Imports Location 2 gets no tax', '90b72748-bf01-4456-999f-f4ba48091606', 0],
+  ])('%s', async (_name, shopId, expected) => {
+    const { db, calls } = fakeDb();
+    await createEstimateDomain({ db: db as never, context: context(['estimates.manage'], 'user', shopId) })
+      .create({ ...INPUT, taxRate: 0.0635 });
+    expect(calls.find(c => c.op === 'insert')!.payload).toMatchObject({ shop_id: shopId, tax_rate: expected });
   });
 
   it('refuses a machine caller without estimates.manage', async () => {

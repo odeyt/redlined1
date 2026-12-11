@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { taxRateToPercent, percentToTaxRate, formatTaxPercent, taxAmount } from '../taxRate';
+import { taxRateToPercent, percentToTaxRate, formatTaxPercent, taxAmount, newDocumentTaxRate, TAX_FREE_SHOP_IDS } from '../taxRate';
 import { sanitizeDecimal } from '@/components/DecimalInput';
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8');
@@ -65,10 +65,36 @@ describe('emailed estimates and invoices', () => {
   });
 });
 
+describe('D1 Imports charges no tax', () => {
+  const OTHER = '11111111-1111-4111-8111-111111111111';
+
+  it('covers exactly the D1 shops', async () => {
+    const { THB_DEFAULT_SHOP_IDS } = await import('@/lib/api/writes');
+    expect([...TAX_FREE_SHOP_IDS].sort()).toEqual([...THB_DEFAULT_SHOP_IDS].sort());
+  });
+
+  it('gives a new D1 document no tax and leaves every other shop its own rate', () => {
+    for (const id of TAX_FREE_SHOP_IDS) expect(newDocumentTaxRate(id, 0.08)).toBe(0);
+    expect(newDocumentTaxRate(OTHER, 0.0635)).toBe(0.0635);
+    expect(newDocumentTaxRate('', 0.08)).toBe(0.08);
+  });
+
+  // Both inserts, so repair orders, job cards, conversions and the API follow.
+  it.each(['lib/domain/estimates.ts', 'lib/domain/invoices.ts'])('is applied where %s inserts', f => {
+    expect(read(f)).toMatch(/tax_rate: newDocumentTaxRate\(context\.shopId, \w+\.taxRate\)/);
+  });
+
+  it('does not rewrite the tax on a saved document', () => {
+    expect(read('lib/domain/estimates.ts')).toMatch(/payload\.tax_rate = updates\.taxRate;/);
+    expect(read('lib/domain/invoices.ts')).toMatch(/payload\.tax_rate = updates\.taxRate;/);
+    expect(read('lib/domain/invoiceMath.ts')).not.toMatch(/newDocumentTaxRate/);
+  });
+});
+
 describe('new estimates and invoices', () => {
   it('start at the shop default tax rate from Settings', () => {
-    expect(read('features/invoices/InvoicesView.tsx')).toMatch(/const taxRate = shopSettings\?\.defaultTaxRate \?\? 0;/);
-    expect(read('features/estimates/EstimatesView.tsx')).toMatch(/taxRate: shopSettings\?\.defaultTaxRate \?\? 0 \}\);/);
+    expect(read('features/invoices/InvoicesView.tsx')).toMatch(/const taxRate = newDocumentTaxRate\(getShopId\(\), shopSettings\?\.defaultTaxRate \?\? 0\);/);
+    expect(read('features/estimates/EstimatesView.tsx')).toMatch(/taxRate: newDocumentTaxRate\(getShopId\(\), shopSettings\?\.defaultTaxRate \?\? 0\) \}\);/);
   });
 
   it('keep the full rate when an invoice is edited', () => {

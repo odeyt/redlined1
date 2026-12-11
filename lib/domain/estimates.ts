@@ -21,6 +21,7 @@ import type { DomainDb, DomainDeps } from './db';
 import { writeAuditEvent, AUDIT, type AuditEntry } from './audit';
 import { requireCapability, type DomainContext } from './context';
 import { emitDomainEvent, DOMAIN_EVENTS } from './events';
+import { newDocumentTaxRate } from '../taxRate';
 import {
   applyDocumentFilters, pageRange, provenanceOf,
   type DocumentPage, type DocumentPageQuery, type DocumentProvenance,
@@ -179,7 +180,9 @@ export function createEstimateDomain({ db, context }: DomainDeps) {
         lines: est.lines,
         discount: est.discount,
         shop_supplies: est.shopSupplies,
-        tax_rate: est.taxRate,
+        // Here, so every way of raising one (screens, repair orders, job cards,
+        // the API) follows the same rule.
+        tax_rate: newDocumentTaxRate(context.shopId, est.taxRate),
         notes: est.notes,
         valid_until: est.validUntil || null,
         currency: est.currency || 'USD',
