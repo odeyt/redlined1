@@ -236,24 +236,16 @@ export function InvoicesView() {
   useEffect(() => {
     const p = prefill as Record<string, unknown> | null;
     if (!p?.customerName && !p?.openNewForm) return;
-    nextInvoiceNumber().then(num => {
-      setForm(f => ({
-        ...f,
-        invoiceNumber: num,
-        customerName: (p?.customerName as string) ?? '',
-        customerId: (p?.customerId as string) ?? '',
-        vehicle: (p?.vehicle as string) ?? '',
-        // Carries the job card through, so an invoice raised straight from a
-        // job card is linked to it. The Repair Order and Estimate routes into
-        // invoicing already passed this; only the direct Job Card → Invoice
-        // button dropped it, which is why 0 of 28 invoices reference a job.
-        jobCardId: (p?.jobCardId as string) ?? '',
-      }));
-      setEditingId(null);
-      setShowForm(true);
-      setSelected(null);
-      dispatch({ type: 'CLEAR_PREFILL' });
-    }).catch(() => {});
+    openNewForm({
+      customerName: (p?.customerName as string) ?? '',
+      customerId: (p?.customerId as string) ?? '',
+      vehicle: (p?.vehicle as string) ?? '',
+      // Carries the job card through, so an invoice raised straight from a
+      // job card is linked to it. The Repair Order and Estimate routes into
+      // invoicing already passed this; only the direct Job Card → Invoice
+      // button dropped it, which is why 0 of 28 invoices reference a job.
+      jobCardId: (p?.jobCardId as string) ?? '',
+    }).then(() => dispatch({ type: 'CLEAR_PREFILL' })).catch(() => {});
   }, [prefill]);
 
   async function load() {
@@ -479,15 +471,15 @@ export function InvoicesView() {
     }
   }
 
-  async function openNewForm() {
+  async function openNewForm(start: { customerName?: string; customerId?: string; vehicle?: string; jobCardId?: string } = {}) {
     const num = await nextInvoiceNumber();
     const defaultCurrency = isD1Shop ? 'THB' : 'USD';
     // The shop's default tax rate from Settings, as every other path that
     // raises an invoice already does (repair orders, job cards).
     const taxRate = newDocumentTaxRate(getShopId(), shopSettings?.defaultTaxRate ?? 0);
-    setForm({ ...EMPTY_FORM, invoiceNumber: num, lines: [{ ...EMPTY_LINE }], currency: defaultCurrency, taxRate, taxPct: taxRateToPercent(taxRate) });
+    setForm({ ...EMPTY_FORM, invoiceNumber: num, lines: [{ ...EMPTY_LINE }], currency: defaultCurrency, taxRate, taxPct: taxRateToPercent(taxRate), ...start });
     setCustVehicles([]);
-    setCustQuery(''); setVehQuery(''); setJcQuery('');
+    setCustQuery(start.customerName ?? ''); setVehQuery(start.vehicle ?? ''); setJcQuery(start.jobCardId ?? '');
     setEditingId(null);
     setShowForm(true);
     setSelected(null);
@@ -1048,7 +1040,7 @@ export function InvoicesView() {
           )}
           <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" className="search" style={{ flex: 1, minWidth: 120 }} />
-            <button className="btn btn-primary" onClick={openNewForm}>+ New</button>
+            <button className="btn btn-primary" onClick={() => openNewForm()}>+ New</button>
           </div>
           <div style={{ marginBottom: 14 }}>
             <FilterPills statuses={['All', 'Draft', 'Sent', 'Paid', 'Void']} active={filterStatus} onChange={setFilterStatus} />

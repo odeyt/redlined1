@@ -5,7 +5,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { taxRateToPercent, percentToTaxRate, formatTaxPercent, taxAmount, newDocumentTaxRate, TAX_FREE_SHOP_IDS } from '../taxRate';
+import { taxRateToPercent, percentToTaxRate, formatTaxPercent, taxAmount, newDocumentTaxRate } from '../taxRate';
+import { D1_SHOP_IDS, newDocumentCurrency } from '../d1Shops';
 import { sanitizeDecimal } from '@/components/DecimalInput';
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8');
@@ -65,16 +66,35 @@ describe('emailed estimates and invoices', () => {
   });
 });
 
+describe('the currency a new document opens in', () => {
+  it('is baht at D1 Imports and dollars everywhere else', () => {
+    for (const id of D1_SHOP_IDS) expect(newDocumentCurrency(id)).toBe('THB');
+    expect(newDocumentCurrency('11111111-1111-4111-8111-111111111111')).toBe('USD');
+    expect(newDocumentCurrency('')).toBe('USD');
+  });
+
+  it('is used by the invoice raised from a vehicle', () => {
+    expect(read('features/vehicles/VehiclesView.tsx')).toMatch(/paidDate: null, currency: newDocumentCurrency\(getShopId\(\)\)/);
+  });
+
+  // An invoice started elsewhere (job card, header button) used to skip the
+  // defaults: it opened in USD, with the customer box blank.
+  it('reaches an invoice started from another page, through the same form as + New', () => {
+    const src = read('features/invoices/InvoicesView.tsx');
+    expect(src).toMatch(/if \(!p\?\.customerName && !p\?\.openNewForm\) return;\s+openNewForm\(/);
+  });
+});
+
 describe('D1 Imports charges no tax', () => {
   const OTHER = '11111111-1111-4111-8111-111111111111';
 
   it('covers exactly the D1 shops', async () => {
     const { THB_DEFAULT_SHOP_IDS } = await import('@/lib/api/writes');
-    expect([...TAX_FREE_SHOP_IDS].sort()).toEqual([...THB_DEFAULT_SHOP_IDS].sort());
+    expect([...D1_SHOP_IDS].sort()).toEqual([...THB_DEFAULT_SHOP_IDS].sort());
   });
 
   it('gives a new D1 document no tax and leaves every other shop its own rate', () => {
-    for (const id of TAX_FREE_SHOP_IDS) expect(newDocumentTaxRate(id, 0.08)).toBe(0);
+    for (const id of D1_SHOP_IDS) expect(newDocumentTaxRate(id, 0.08)).toBe(0);
     expect(newDocumentTaxRate(OTHER, 0.0635)).toBe(0.0635);
     expect(newDocumentTaxRate('', 0.08)).toBe(0.08);
   });

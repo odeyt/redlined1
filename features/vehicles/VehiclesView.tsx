@@ -16,6 +16,8 @@ import { StorageLink } from '@/components/StorageLink';
 import { fetchVehicles, saveVehicle, updateVehicle, updateVehicleServiceRecord, deleteVehicle, transferVehicle } from '@/services/vehicleService';
 import { parseFreeTierLimitError, freeTierLimitMessage } from '@/lib/freeTierLimit';
 import { useShop } from '@/lib/useShop';
+import { getShopId } from '@/lib/shopStore';
+import { newDocumentCurrency } from '@/lib/d1Shops';
 import { useCapabilities } from '@/lib/auth/useCapabilities';
 import type { VehicleRecord } from '@/services/vehicleService';
 import { fetchCustomers, saveCustomer } from '@/services/customerService';
@@ -2354,7 +2356,7 @@ export function VehiclesView() {
                 lines: [{ note: '', description: `Service — ${v.label}`, qty: 1, rate: 0 }],
                 discount: 0, shopSupplies: 0, taxRate: 0,
                 notes: `Vehicle: ${v.label}${v.issues ? `\nIssues: ${v.issues}` : ''}`,
-                dueDate: '', paidDate: null, currency: 'USD',
+                dueDate: '', paidDate: null, currency: newDocumentCurrency(getShopId()),
               });
               setDrawerVehicle(null);
               notify(`✓ Invoice ${inv.invoiceNumber} created`);
