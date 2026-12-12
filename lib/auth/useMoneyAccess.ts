@@ -22,7 +22,7 @@ export interface MoneyAccess {
   canSeeReceivables: boolean;
   /** Close the Day: the till. */
   canCloseTheDay: boolean;
-  /** Part cost, landed cost, supplier prices and markup. */
+  /** Part cost, landed cost and markup on estimates and in parts search. Not Parts Quotations, where advisors see prices. */
   canSeePartCost: boolean;
   /** False until the role is known. Until then every answer above is no. */
   ready: boolean;

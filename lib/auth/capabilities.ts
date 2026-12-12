@@ -265,12 +265,16 @@ export function knownAllows(
 }
 
 /**
- * Whether a role may see part cost, landed cost, supplier prices and markup.
+ * Whether a role may see part cost, landed cost and markup on ESTIMATES and in
+ * parts search (which only estimates use).
  *
- * Owner and manager only. Owner decision 2026-12-12: advisors never see part
- * cost or markup (docs/ai/advisor-voice-plan.md). Technicians were already
- * excluded by the parts search modal; this is that same rule, in one place,
- * for the server and every screen.
+ * Owner and manager only. Owner decision 2026-12-12: advisors do not see part
+ * cost or markup on estimates, invoices or reports
+ * (docs/ai/advisor-voice-plan.md). Technicians were already excluded by the
+ * parts search modal; this is that same rule, in one place.
+ *
+ * NOT for Parts Quotations: advisors do see the prices there (owner,
+ * 2026-12-12).
  */
 export function canSeePartCost(role: string | null | undefined): boolean {
   return role === 'owner' || role === 'manager';
