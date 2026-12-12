@@ -9,6 +9,12 @@ voice AI or LLM calls without the owner's approval for each feature. This
 document is that request. Building starts only after the owner answers the
 open questions in section 9.
 
+## Owner decisions so far
+
+| Date | Decision | Where it applies |
+|---|---|---|
+| 2026-12-12 | **Hide part cost and markup from advisors.** Voice never says, shows or stores them: not in spoken or written replies, not on confirmation cards, not in parts search results. Advisors may still give a customer price for an estimate line. | Section 5A. Hiding cost on the existing screens is a separate change that still needs approval (Q17). |
+
 ## 1. What is being asked for
 
 A voice assistant inside redlined1.com for **service advisors** at
@@ -78,8 +84,12 @@ widen them, and most should be closed before voice ships (Phase 1).
 | G7 | Vehicles → vehicle drawer | Lifecycle lists the vehicle's invoices with status. Loads **every invoice in the shop** into the browser to filter them. | `features/vehicles/VehiclesView.tsx` L666, L1204 |
 | G8 | Dashboard | Revenue is hidden from advisors, but `useOperationalStats` still **fetches all invoices and payments** for every role. Visible in the browser's network tab. | `features/dashboard/shared/useOperationalStats.ts` L48–50 |
 | G9 | Parts search | The server sends source cost and landed cost to every role. The main list hides it from advisors, but the **price comparison table shows Item, Shipping and Landed** to everyone. | `app/api/parts/search/route.ts`, `features/estimates/PartsSearchModal.tsx` ~L1087–1106 |
-| G10 | Estimate editor | Line **cost and markup** columns are shown to anyone who can edit estimates, advisors included. | `EstimatesView.tsx` L52, L303–320 |
+| G10 | Estimate editor | Line **cost and markup** columns are shown to anyone who can edit estimates, advisors included. Lines made from a quotation or a search carry cost as the customer price until markup is added. | `EstimatesView.tsx` L52, L303–320 |
 | G11 | Parts Quotations screen (if shown) | Supplier unit price, **deposit**, per-line deposits, balance. | `features/parts/PartsEstimatesView.tsx` |
+
+G9–G11 are about cost and markup. The owner has decided advisors do not get
+them (2026-12-12). Section 5A covers how voice strips them; fixing the screens
+is Q17.
 | G12 | Menus while loading | `AppShell` shows any module while permissions load; `ADVISOR_BLOCKED` does not list `receivables`, `cash-day`, `expenses`, `pay`, `payroll`. A tile or saved state pointing there can render it in that window. `ReceivablesView` and `CashDayView` have no role check of their own. | `components/AppShell.tsx` L317, `lib/useShop.ts` L44 |
 
 Already safe: dashboard money widgets are role-limited in
@@ -181,14 +191,44 @@ Every tool result passes a **field allowlist** before the model sees it.
 | `find_customer` | read | `customers.read` | id, name, phone | invoices, lifetime spend, balance |
 | `find_vehicle` | read | `vehicles.read` | id, label, plate, owner, VIN last 6 | full VIN |
 | `open_work_for_vehicle` | read | `jobs.read` | open job cards: id, status, concern | invoice no., parts total, RO totals |
-| `search_parts` | read | `parts.read` | name, brand, part no., fitment, sell price if the shop has one | source cost, shipping, landed cost, markup |
-| `find_estimates` | read | `estimates.read` | number, status, lines (description, qty, rate) | cost, markup, invoice link |
+| `search_parts` | read | `parts.read` | name, brand, part no., OEM numbers, fitment, condition, availability, delivery window; inventory retail price only | any provider price, shipping, tax, duty, landed cost, markup, seller, product links, inventory cost |
+| `find_estimates` | read | `estimates.read` | number, status, lines (description, Lao, qty, customer price) | cost, markup, parts source, invoice link; customer price when it only equals cost (5A) |
 | `propose_intake` | proposal | `customers.manage` + `vehicles.manage` + `jobs.manage` | card: existing or new customer, existing or new vehicle, concern | — |
 | `propose_estimate` | proposal | `estimates.manage` | card: draft estimate lines | — |
-| `propose_parts_quotation` | proposal | `parts_quotations.manage` (new) | card: draft quotation lines | deposit |
+| `propose_parts_quotation` | proposal | `parts_quotations.manage` (new) | card: draft quotation lines, **no prices** (5A) | supplier price, totals, core charge, deposit |
 
 **No tool** touches invoices, payments, deposits, repair orders, approvals,
 sending, converting, status changes or deletes. A test asserts the list.
+
+## 5A. Cost and markup: where they reach an advisor today, and how voice strips them
+
+Owner decision, 2026-12-12: advisors do not get part cost or markup. Voice
+removes them **on the server, before the LLM sees anything**. So cost never
+reaches the LLM vendor, never appears in a reply or on a card, and is never
+saved in a voice record. Stripping in the browser is not enough. The filters
+live in one file, `lib/ai/voice/filters.ts`, and every tool result goes
+through them.
+
+| Where cost reaches an advisor today | Fields | What voice does |
+|---|---|---|
+| **Estimate lines.** `features/estimates/EstimatesView.tsx` shows Cost and Markup columns to anyone who can edit estimates (L52, L303–320). The same values are saved inside each line (`lib/domain/estimates.ts` `EstimateLine`). | `cost`, `markup`, and `partsSource` (`lib/parts/snapshot.ts`: `sourceItemPrice`, `sourceShippingCost`, `sourceTax`, `sourceImportDuty`, `landedCost`, `markupType`, `markupValue`) | `find_estimates` returns only description, Lao, qty and `rate` (the customer price). `propose_estimate` has **no** cost or markup field: the schema is strict, so a model reply carrying one is rejected. Voice never adds lines to a draft that already holds cost data, re-using `lineHasCostData` from `lib/domain/documentDrafts.ts`. |
+| **Customer price that equals cost.** Converting a parts quotation to an estimate copies the supplier price into `cost` **and** `rate`, with markup 0 (`features/parts/PartsEstimatesView.tsx` ~L777). The parts search modal also builds lines from landed cost. Until someone adds markup, the customer price *is* the cost. | `rate` where `cost` is set and markup is 0 or blank, or `rate` = `cost` | Voice treats that price as **not set yet**. It says "price not set" and does not read out the number. |
+| **Parts search.** `lib/parts/*` providers return wholesale prices only (`NormalizedPartResult` in `lib/parts/types.ts`). A search result has **no customer price**. `app/api/parts/search/route.ts` sends all of it to every role; the modal hides the main figure from advisors, but its comparison table shows Item, Shipping and Landed to everyone (G9). | `itemPrice`, `shippingCost`, `estimatedTax`, `estimatedImportDuty`, `landedCost`, `landedCostCompleteness`, plus `productUrl`, `affiliateUrl` and `sellerName`, which let anyone look the price up | Voice calls `lib/parts` directly on the server, not the HTTP route, and keeps only part identity, fitment, condition, availability and delivery window. So a parts answer has **no price**. A part from the shop's own inventory (`services/partsService.ts`) may show `retail` (the customer price), never `cost`. |
+| **Parts quotations.** A quotation's prices are the supplier's prices (`services/partsEstimateService.ts`). | `unitCost` (per line and on the record), `totalCost`, `coreCharge`; also `deposit` and per-line deposits (Q3) | `propose_parts_quotation` takes parts, part numbers, qty, condition, vehicle and job card only. Prices are saved as 0, and the card says "supplier price: to be filled in by someone who can see cost". If the advisor says a supplier price, voice replies that it cannot record it, and puts nothing in the record. No tool reads existing quotation prices. |
+
+The advisor's own words are the one place a cost can end up. If an advisor
+says a supplier price aloud, it is in that transcript, which is kept for audit
+(Q12), but never in a record, a card field or a reply. Phase 1 can mask such
+numbers in stored transcripts if the owner wants.
+
+**The existing screens still show cost to advisors** (estimate editor, the
+parts search comparison table, and the Parts Quotations screen if advisors
+have it). Hiding cost there is a separate change, not part of voice, and needs
+the owner's approval (Q17). *Proposed:* yes, for consistency. Gate all three on
+`parts.cost.read`, so advisors type the customer price directly. One knock-on
+effect: the parts search "add to estimate" step today starts from landed cost.
+For advisors it would need to ask for the customer price instead, without
+showing cost. That needs a small design of its own.
 
 ## 6. Write rules (same as Hermes)
 
@@ -207,13 +247,17 @@ sending, converting, status changes or deletes. A test asserts the list.
    because the emailed PDF has no Lao font. Blank price → 0, flagged. Labor is
    a total.
 4. **Parts quotations are drafts.** Status `Draft`, deposit always 0, no
-   per-line deposits, no conversion to an order.
-5. **Audited under the advisor's name.** Every save writes `record_audit_event`
+   per-line deposits, no conversion to an order. No prices: supplier prices
+   are cost (section 5A).
+5. **No cost or markup, ever.** Not in replies, cards, proposals, tool
+   results sent to the LLM, or voice records (section 5A). An estimate line
+   gets only the customer price the advisor says.
+6. **Audited under the advisor's name.** Every save writes `record_audit_event`
    with actor type `ai` and role `advisor`; `auth.uid()` is the advisor. The
    metadata links to the voice action row, which keeps the transcripts.
-6. **Daily cap.** Per advisor and per shop, plus the monthly AI budget
+7. **Daily cap.** Per advisor and per shop, plus the monthly AI budget
    (section 7.3).
-7. **One switch turns it off** (section 7.1). Manual screens never depend on
+8. **One switch turns it off** (section 7.1). Manual screens never depend on
    voice; if any provider is down, the mic shows "voice unavailable" and
    nothing else changes (constraints 11, 12).
 
@@ -246,7 +290,7 @@ not in "open work" until staff open its repair order. Voice should match staff
 |---|---|---|---|
 | `voice.use` — Use the voice assistant | nobody | grant to `advisor` in `capability_overrides` | So a shop can switch voice per role without code. |
 | `parts_quotations.manage` — Create parts quotations | owner, manager | grant to `advisor` if Q2 = yes | Advisors hold only `parts.read`; `parts.manage` would also open inventory and orders. |
-| `parts.cost.read` — See part cost and markup | owner, manager | per Q1 | Today hardcoded in `PartsSearchModal` (`canSeeCost`). One name for screens and voice. |
+| `parts.cost.read` — See part cost and markup | owner, manager | **never advisor** (owner decision 2026-12-12) | Today hardcoded in `PartsSearchModal` (`canSeeCost`). One name for screens and voice. Voice strips cost whatever the setting, as a second line. |
 
 The `capabilityDefaultsMatchModules` and `capabilityDefaultsMatchSql` tests
 must be updated with them, and `has_capability` in SQL if any RLS uses them.
@@ -281,7 +325,7 @@ That is more than the current $20 cap, which translation shares (Q11).
 | G7 | Do not fetch invoices or show the invoice step without `invoices.read` | `features/vehicles/VehiclesView.tsx` |
 | G8 | Skip invoice and payment queries for non-financial roles | `features/dashboard/shared/useOperationalStats.ts` |
 | G9 | Strip cost fields **on the server** unless `parts.cost.read`; gate the comparison table | `app/api/parts/search/route.ts`, `features/estimates/PartsSearchModal.tsx` |
-| G10–G11 | Per Q1–Q3 | `EstimatesView.tsx`, `PartsEstimatesView.tsx` |
+| G10–G11 | Hide cost, markup and supplier prices from advisors (if Q17 = yes); deposits per Q3 | `EstimatesView.tsx`, `PartsEstimatesView.tsx`, `PartsSearchModal.tsx` |
 | G12 | Add money modules to `ADVISOR_BLOCKED`; role checks inside Receivables and Cash Day; one source for advisor screens | `lib/useShop.ts`, `services/shopSettingsService.ts`, `features/money/*` |
 | G1 | RLS on `invoices` / `payments` with `has_capability` (per Q6). Owner runs it; rollback included; tested signed in as each role | `supabase/migrations/<date>_invoice_payment_capability_rls.sql` + rollback |
 
@@ -308,7 +352,9 @@ hear how well Lao works inside the app.
 
 - `lib/ai/text/types.ts`, `xaiProvider.ts`: tool calling
 - `lib/ai/voice/tools.ts`, `prompt.ts`, `proposals.ts` (zod shapes; labor,
-  price, Lao and draft rules), `execute.ts`
+  price, Lao and draft rules; no cost or markup fields), `execute.ts`
+- `lib/ai/voice/filters.ts`: the field allowlists of section 5A
+  (`toAdvisorPart`, `toAdvisorEstimateLine`, `toAdvisorQuotationLine`)
 - `app/api/ai/voice/turn/route.ts`, `confirm/route.ts`
 - `features/voice/ConfirmCard.tsx`
 - `lib/domain/documentDrafts.ts`: today refuses anything but an API key. Allow
@@ -329,17 +375,15 @@ delete test records). Then production, Location 2 shop row on. Runbook:
 
 ## 9. Open questions for the owner
 
-1. **Part cost and markup.** May advisors hear or see supplier cost, landed
-   cost and markup? Today they already see cost and markup in the estimate
-   editor (G10) and landed cost in the parts comparison table (G9).
-   *Proposed:* voice never says cost or markup; sell price only.
-2. **Parts quotations.** A quotation's unit price is the supplier's price (it
-   becomes the line cost when converted to an estimate). If advisors create
-   quotations by voice, they will say and see that price. Allowed? And should
-   advisors get the Parts Quotations screen (one default list shows it, another
-   hides it)?
-3. **Deposits on parts quotations.** May advisors see or record deposits?
-   *Proposed:* no; voice never sets one and the card never shows one.
+1. ~~Part cost and markup.~~ **Decided 2026-12-12: hidden from advisors.**
+   See section 5A.
+2. **Parts quotations without prices.** Because a quotation's prices are
+   supplier cost, voice quotations save with prices at 0, for someone who can
+   see cost to fill in. Is that useful enough, or should advisors not create
+   quotations by voice at all? And should advisors get the Parts Quotations
+   screen (one default list shows it, another hides it)?
+3. **Deposits on parts quotations (still open).** May advisors see or record
+   deposits? *Proposed:* no; voice never sets one and the card never shows one.
 4. **Close Job drafts an invoice** (G3). Should advisors close jobs without an
    invoice, or not close jobs at all?
 5. **Convert to Invoice** (G2). Remove it for advisors? *Proposed:* yes.
@@ -366,6 +410,13 @@ delete test records). Then production, Location 2 shop row on. Runbook:
 15. **Languages.** Lao and English only, or Thai too?
 16. **Spoken replies.** Text replies only for v1? *Proposed:* yes; no
     text-to-speech.
+17. **Hide cost on the existing screens too?** Separate from voice. Today
+    advisors see cost and markup in the estimate editor, landed cost in the
+    parts search comparison table, and supplier prices on Parts Quotations if
+    they have that screen. *Proposed:* yes, gated on `parts.cost.read`, so the
+    screens match the voice rule. Advisors would then type the customer price
+    directly, and "add to estimate" from parts search would need a small
+    redesign for them.
 
 ## 10. Test plan
 
@@ -376,6 +427,15 @@ delete test records). Then production, Location 2 shop row on. Runbook:
   send, approve, convert or delete tool.
 - Output filter: a row holding cost, markup, deposit, invoice, paid, balance,
   `parts_total`, labor rate and a full VIN comes out without them.
+- Cost filters (5A): a provider result with every price field, URL and seller
+  comes out with no number at all; an estimate line with `cost`, `markup` and
+  `partsSource` comes out without them; a line whose `rate` equals its `cost`
+  reports "price not set"; inventory keeps `retail` and loses `cost`; a
+  quotation line loses `unitCost`.
+- No cost reaches the LLM: a recorded test turn's request body to the provider
+  contains none of the seeded cost values.
+- Proposals: a model reply with a `cost` or `markup` field is rejected; a
+  spoken supplier price on a quotation is not saved.
 - Proposals: labor → qty 1 and rate = total; blank price → 0 with flag; tax 0;
   Lao only in `laoDescription`; status Draft; quotation deposit 0.
 - Duplicates: phone variants (`+856 20…`, `020…`), VIN case and spaces, plate.
