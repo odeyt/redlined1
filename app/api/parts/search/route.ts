@@ -12,6 +12,8 @@ import { searchOemNumbersForVehicle } from '@/lib/parts/vehicleFirst/search';
 import { vehicleFirstTarget } from '@/lib/parts/vehicleFirst/gate';
 import { loadCanonicalVehicle } from '@/lib/parts/vehicleResolution/loadVehicle';
 import { readableShopIds } from '@/lib/shops/mirrorScope';
+import { canSeePartCost } from '@/lib/auth/capabilities';
+import { stripPartCost } from '@/lib/parts/costVisibility';
 
 /**
  * POST /api/parts/search — the only way the browser reaches a provider.
@@ -25,9 +27,10 @@ import { readableShopIds } from '@/lib/shops/mirrorScope';
  * Two checks, both required. An authenticated user is not enough: membership
  * of the shop being searched on behalf of is verified against `shop_users`,
  * matching the pattern the feature-flags and AI routes already use. Source
- * cost is wholesale pricing, so who may see it is a real question — the role
- * is returned to the client so the UI can hide cost from a technician whose
- * shop hides costs, and the SERVER is what decided the role.
+ * cost is wholesale pricing, so who may see it is a real question. A role that
+ * may not see cost (advisors and technicians; owner decision 2026-12-12) gets
+ * results with every price and listing link removed HERE, not hidden in the
+ * browser. The role is also returned so the UI can explain why.
  *
  * ## Availability is not an error
  *
@@ -360,8 +363,12 @@ export async function POST(req: NextRequest) {
       providers: response.outcomes.map(o => `${o.provider}:${o.ok ? o.count : 'fail'}`).join(','),
     });
 
+    const showCost = canSeePartCost(auth.role);
     return NextResponse.json({
-      results: scored.map(s => ({ ...s.part, recommendation: s.recommendation })),
+      results: scored.map(s => {
+        const row = { ...s.part, recommendation: s.recommendation };
+        return showCost ? row : stripPartCost(row);
+      }),
       providers: response.providers,
       outcomes: response.outcomes,
       searchedAt: response.searchedAt,

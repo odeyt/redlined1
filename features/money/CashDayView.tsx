@@ -23,6 +23,7 @@ import { fetchPayments } from '@/services/paymentService';
 import { fetchExpenses } from '@/services/expenseService';
 import { useShop } from '@/lib/useShop';
 import { formatMoney } from '@/lib/currencies';
+import { useMoneyAccess } from '@/lib/auth/useMoneyAccess';
 
 function errMsg(e: unknown, fallback: string): string {
   if (e instanceof Error) return e.message;
@@ -36,7 +37,21 @@ const daysAgo = (n: number) =>
 
 type Draft = CashDayLine & { countedText: string };
 
+/**
+ * Shown only to a role that may see it, whatever the menus allowed. The screen
+ * itself is not mounted otherwise, so nothing is fetched
+ * (docs/ai/advisor-voice-plan.md, G12).
+ */
 export function CashDayView() {
+  const access = useMoneyAccess();
+  if (!access.ready) return null;
+  if (!access.canCloseTheDay) {
+    return <div style={{ padding: 24, color: 'var(--muted)' }}>Close the Day is not available for your role.</div>;
+  }
+  return <CashDayViewScreen />;
+}
+
+function CashDayViewScreen() {
   const { shopId } = useShop();
   const [days, setDays] = useState<CashDay[]>([]);
   const [day, setDay] = useState<CashDay | null>(null);

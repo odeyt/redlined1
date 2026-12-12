@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getShopIds } from '@/lib/shopStore';
+import { useMoneyAccess } from '@/lib/auth/useMoneyAccess';
 import type { DashStats, RecentInvoice, RecentRO, RevenueDay, MonthRevenue } from './types';
 
 /**
@@ -17,8 +18,19 @@ export function useOperationalStats() {
   const [revenue7, setRevenue7] = useState<RevenueDay[]>([]);
   const [monthlyRevenue, setMonthlyRevenue] = useState<MonthRevenue[]>([]);
   const [loading, setLoading] = useState(true);
+  // Invoices and payments are fetched only for the roles the dashboards show
+  // them to: owner and manager (LegacyDashboardView's isFinancialRole, the
+  // widget registry's OWNER_MANAGER), or a role a shop has granted them. The
+  // dashboards already hid the figures from advisors, but the browser still
+  // downloaded every invoice and payment (docs/ai/advisor-voice-plan.md, G8).
+  const money = useMoneyAccess();
+  const { ready } = money;
+  const dashboardRole = money.role === 'owner' || money.role === 'manager';
+  const canSeeInvoices = dashboardRole || money.canSeeInvoices;
+  const canSeePayments = dashboardRole || money.canSeePayments;
 
   const load = useCallback(async () => {
+    if (!ready) return;
     setLoading(true);
     try {
       // Use local date string (YYYY-MM-DD) for all date comparisons to avoid UTC offset issues
@@ -45,9 +57,13 @@ export function useOperationalStats() {
         supabase.from('vehicles').select('*', { count: 'exact', head: true }).in('shop_id', getShopIds()),
         supabase.from('job_cards').select('status').in('shop_id', getShopIds()),
         supabase.from('repair_orders').select('status, ro_number, customer_name, vehicle, labor_hours, parts_total, labor_rate, technician, opened_date, currency').in('shop_id', getShopIds()).order('created_at', { ascending: false }),
-        supabase.from('invoices').select('number, customer, status, lines, discount, shop_supplies, tax_rate, currency, paid_date').in('shop_id', getShopIds()).order('created_at', { ascending: false }),
+        canSeeInvoices
+          ? supabase.from('invoices').select('number, customer, status, lines, discount, shop_supplies, tax_rate, currency, paid_date').in('shop_id', getShopIds()).order('created_at', { ascending: false })
+          : Promise.resolve({ data: null }),
         supabase.from('estimates').select('status').in('shop_id', getShopIds()),
-        supabase.from('payments').select('amount, payment_date, currency').in('shop_id', getShopIds()).order('payment_date', { ascending: false }),
+        canSeePayments
+          ? supabase.from('payments').select('amount, payment_date, currency').in('shop_id', getShopIds()).order('payment_date', { ascending: false })
+          : Promise.resolve({ data: null }),
         supabase.from('parts').select('id, quantity, reorder_point').in('shop_id', getShopIds()),
       ]);
 
@@ -206,7 +222,7 @@ export function useOperationalStats() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [ready, canSeeInvoices, canSeePayments]);
 
   useEffect(() => { load(); }, [load]);
 

@@ -27,9 +27,22 @@ export const MANAGER_BLOCKED: string[] = [
 // Can see job cards, repair orders, inspections, parts, time tracking, and
 // the tools (VIN/DTC/diagnostics). Cannot access customer financials,
 // admin, or communication blasts.
+/**
+ * Screens that show the shop's money: invoices, payments, what customers owe,
+ * the till, payroll and reports. Blocked for advisors and technicians, and for
+ * anyone whose role is not known yet, so nothing can render one in the moment
+ * before permissions load (docs/ai/advisor-voice-plan.md, G12).
+ *
+ * Not expenses or Pay & Advances: advisors and technicians may submit their
+ * own expenses and see their own pay, which is an open owner question.
+ */
+export const MONEY_MODULES: string[] = [
+  'invoices', 'payments', 'receivables', 'cash-day', 'payroll', 'reports',
+];
+
 export const TECHNICIAN_BLOCKED: string[] = [
   'customers', 'vehicles', 'appointments', 'scheduling',
-  'estimates', 'invoices', 'payments', 'reports', 'campaigns',
+  'estimates', 'invoices', 'payments', 'receivables', 'cash-day', 'payroll', 'reports', 'campaigns',
   'settings', 'subscriptions', 'access', 'labor-guide', 'system-health', 'disaster-recovery', 'testing-dashboard',
   'communication', 'vin', 'dtc', 'ai', 'diagnostics', 'job-archive',
   'billing', 'command-center',
@@ -46,7 +59,7 @@ export const ADVISOR_BLOCKED: string[] = [
   'job-archive', 'time-tracking',
   'repair-orders', 'technicians',
   'parts-estimates', 'parts-orders', 'parts-received',
-  'invoices', 'payments',
+  'invoices', 'payments', 'receivables', 'cash-day', 'payroll',
   'repair-intelligence', 'reports', 'labor-guide',
   'access', 'billing', 'subscriptions',
   'settings', 'system-health', 'disaster-recovery', 'testing-dashboard',
@@ -57,6 +70,7 @@ export const ADVISOR_BLOCKED: string[] = [
 const ALL_NON_DASHBOARD = [
   'customers','vehicles','appointments','scheduling','job-cards','inspections',
   'estimates','repair-orders','technicians','parts','invoices','payments',
+  'receivables','cash-day','payroll',
   'communication','vin','dtc','diagnostics','ai','reports','labor-guide',
   'access','subscriptions','settings','billing','reminders',
 ];

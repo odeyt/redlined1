@@ -16,6 +16,7 @@ import { mergedShopScope } from '@/lib/shops/mergedScope';
 import { isEnabled } from '@/lib/featureFlags/featureFlagService';
 import { getFeatureFlagEnvironment } from '@/lib/environment';
 import { draftFromHistory, type PastEstimate } from '@/lib/estimates/draftFromHistory';
+import { canSeePartCost } from '@/lib/auth/capabilities';
 
 const ESTIMATE_DRAFTING_FLAG = 'estimate_drafting';
 /** Most recent past estimates considered. Plenty for a two-location shop. */
@@ -83,7 +84,12 @@ export async function POST(req: NextRequest) {
       { vehicle: vehicle || jobVehicle, workText, excludeId: str(body.excludeId, 100) || null },
       (data ?? []) as PastEstimate[],
     );
-    return NextResponse.json({ ...result, considered: (data ?? []).length });
+    // Past cost and markup stay with the roles that may see them (owner
+    // decision 2026-12-12). The suggested customer price is kept.
+    const lines = canSeePartCost(membership.role)
+      ? result.lines
+      : result.lines.map(l => ({ ...l, cost: null, markup: null }));
+    return NextResponse.json({ ...result, lines, considered: (data ?? []).length });
   } catch (e) {
     console.error('[estimate-draft]', e instanceof Error ? e.message : e);
     return NextResponse.json({ error: 'Could not look up past estimates.' }, { status: 500 });

@@ -12,7 +12,7 @@ import { PushPrompt } from './PushPrompt';
 import { Header } from './Header';
 import { Toast } from './Toast';
 import { ErrorBoundary } from './ErrorBoundary';
-import { useShop, getBlockedModules } from '@/lib/useShop';
+import { useShop, getBlockedModules, MONEY_MODULES } from '@/lib/useShop';
 import { FeatureFlagProvider } from '@/components/featureFlags/FeatureFlagProvider';
 import { EnvBanner } from '@/components/EnvBanner';
 import { SupportWidget } from '@/components/support/SupportWidget';
@@ -312,9 +312,15 @@ function Shell() {
   // Use the owner-configured allowlist from shop_settings when available;
   // fall back to hardcoded defaults only if no saved permissions exist.
   const roleBlocked = (() => {
-    if (roleLoading || !role) return [];
+    // Role not known yet: everything stays reachable except the money screens.
+    // Opening one would fetch the shop's invoices and payments under whoever
+    // this turns out to be (docs/ai/advisor-voice-plan.md, G12).
+    if (roleLoading || !role) return MONEY_MODULES;
     if (role === 'owner') return [];
-    if (!permLoaded) return []; // allow all while loading — avoids redirect-to-dashboard race; DB permissions apply once loaded
+    // Saved permissions still loading: allow the rest, to avoid the
+    // redirect-to-dashboard race; DB permissions apply once loaded. Advisors
+    // and technicians never get the money screens, so those stay blocked.
+    if (!permLoaded) return role === 'advisor' || role === 'technician' ? MONEY_MODULES : [];
     const allowed = rolePermissions?.[role as RoleKey];
     if (allowed && allowed.length > 0) {
       return Object.keys(views).filter(id => !allowed.includes(id));

@@ -18,6 +18,7 @@ import {
 } from '@/services/receivablesService';
 import { formatMoney } from '@/lib/currencies';
 import { useAppDispatch } from '@/lib/store';
+import { useMoneyAccess } from '@/lib/auth/useMoneyAccess';
 
 function errMsg(e: unknown, fallback: string): string {
   if (e instanceof Error) return e.message;
@@ -34,7 +35,21 @@ const BUCKET_COLOR: Record<string, string> = {
   '90+':     '#dc2626',
 };
 
+/**
+ * Shown only to a role that may see it, whatever the menus allowed. The screen
+ * itself is not mounted otherwise, so nothing is fetched
+ * (docs/ai/advisor-voice-plan.md, G12).
+ */
 export function ReceivablesView() {
+  const access = useMoneyAccess();
+  if (!access.ready) return null;
+  if (!access.canSeeReceivables) {
+    return <div style={{ padding: 24, color: 'var(--muted)' }}>Money Owed is not available for your role.</div>;
+  }
+  return <ReceivablesViewScreen />;
+}
+
+function ReceivablesViewScreen() {
   const dispatch = useAppDispatch();
   const [rows, setRows] = useState<Receivable[]>([]);
   const [loading, setLoading] = useState(true);

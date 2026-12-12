@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppState, useAppDispatch } from '@/lib/store';
 import { useShop } from '@/lib/useShop';
+import { useMoneyAccess } from '@/lib/auth/useMoneyAccess';
 import { revealNewRecord } from '@/lib/revealNewRecord';
 import { vehicleOptionValue, vehicleOptionLabel } from '@/lib/vehicleOption';
 import { authedFetch, AuthSessionError } from '@/lib/apiClient';
@@ -222,6 +223,8 @@ export function JobCardsView() {
   const { openNewJobCard, prefill } = useAppState();
   const dispatch = useAppDispatch();
   const { shopId } = useShop();
+  // Advisors neither see nor raise invoices (docs/ai/advisor-voice-plan.md, G3–G5).
+  const { canSeeInvoices, canManageInvoices } = useMoneyAccess();
 
   // Status tracker state
   const [trackerJob, setTrackerJob] = useState<typeof selectedJob>(null);
@@ -693,7 +696,11 @@ export function JobCardsView() {
       const plan = roClosesJobCard
         ? await closePlanForJobCard(job)
         : { job, draftInvoice: true, roNumber: null as string | null, roInvoice: null as string | null };
-      const { invoiceNumber, invoiceError } = await closeJob(plan.job, { draftInvoice: plan.draftInvoice });
+      // Someone who may not raise invoices closes the job without drafting
+      // one. The job stays billable: its invoice is raised from Invoices or
+      // its repair order by someone who can.
+      const draftInvoice = plan.draftInvoice && canManageInvoices;
+      const { invoiceNumber, invoiceError } = await closeJob(plan.job, { draftInvoice });
       setJobs(prev => prev.filter(j => j.id !== job.id));
       setClosedJobs(prev => [{ ...plan.job, status: 'Closed', invoice: invoiceNumber ?? plan.job.invoice, closedDate: new Date().toISOString() }, ...prev]);
       if (invoiceError) {
@@ -703,9 +710,13 @@ export function JobCardsView() {
       }
       // The invoice is named in the closing toasts below rather than its own,
       // which the maintenance-schedule toast would immediately overwrite.
-      const invLine = plan.draftInvoice
-        ? (invoiceNumber ? ` Draft invoice ${invoiceNumber} created.` : '')
-        : (invoiceNumber ? ` Invoice ${invoiceNumber} from ${plan.roNumber} linked.` : ` Bill it from ${plan.roNumber}.`);
+      const invLine = !canSeeInvoices
+        ? ''
+        : draftInvoice
+          ? (invoiceNumber ? ` Draft invoice ${invoiceNumber} created.` : '')
+          : plan.roNumber
+            ? (invoiceNumber ? ` Invoice ${invoiceNumber} from ${plan.roNumber} linked.` : ` Bill it from ${plan.roNumber}.`)
+            : ' Raise its invoice from Invoices.';
 
       // Auto-create maintenance schedule based on OEM intervals
       const [intervalMiles, intervalDays] = getIntervals(job.serviceType);
@@ -1188,7 +1199,7 @@ export function JobCardsView() {
                       <tr key={job.id} style={{ cursor: 'pointer' }} onClick={e => { if ((e.target as HTMLElement).closest('button')) return; setSelectedJob(job); }}>
                         <td style={intakeColors ? { boxShadow: intakeStripe(job.checkInDate) } : undefined}>
                           <strong>{job.id}</strong>
-                          <div className="meta">{job.ro ?? '—'} → {job.invoice ?? 'Invoice pending'}</div>
+                          <div className="meta">{job.ro ?? '—'}{canSeeInvoices && <> → {job.invoice ?? 'Invoice pending'}</>}</div>
                         </td>
                         <td>
                           {job.customer}
@@ -1255,7 +1266,7 @@ export function JobCardsView() {
               <tbody>
                 {closedJobs.map(job => (
                   <tr key={job.id}>
-                    <td style={intakeColors ? { boxShadow: intakeStripe(job.checkInDate) } : undefined}><strong>{job.id}</strong><div className="meta">{job.invoice ?? '—'}</div></td>
+                    <td style={intakeColors ? { boxShadow: intakeStripe(job.checkInDate) } : undefined}><strong>{job.id}</strong>{canSeeInvoices && <div className="meta">{job.invoice ?? '—'}</div>}</td>
                     <td>{job.customer}<div className="meta">{job.vehicle}</div></td>
                     <td>{job.serviceType}<div className="meta"><Badge text={job.priority} /></div></td>
                     <td><TechPills value={job.technicians.join(', ')} /></td>
@@ -1301,9 +1312,9 @@ export function JobCardsView() {
               <div><div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3 }}>CHECK-IN</div><span style={{ fontSize: 13 }}>{fmt(selectedJob.checkInDate)}</span></div>
               <div><div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3 }}>LOCATION</div><span style={{ fontSize: 13 }}>{selectedJob.location || '—'}</span></div>
               {selectedJob.ro && <div><div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3 }}>REPAIR ORDER</div><span style={{ fontSize: 13 }}>{selectedJob.ro}</span></div>}
-              {selectedJob.invoice && <div><div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3 }}>INVOICE</div><span style={{ fontSize: 13 }}>{selectedJob.invoice}</span></div>}
+              {canSeeInvoices && selectedJob.invoice && <div><div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3 }}>INVOICE</div><span style={{ fontSize: 13 }}>{selectedJob.invoice}</span></div>}
               {selectedJob.laborHours != null && <div><div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3 }}>LABOR HRS</div><span style={{ fontSize: 13 }}>{selectedJob.laborHours}</span></div>}
-              {selectedJob.partsTotal != null && <div><div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3 }}>PARTS TOTAL</div><span style={{ fontSize: 13 }}>${selectedJob.partsTotal}</span></div>}
+              {canSeeInvoices && selectedJob.partsTotal != null && <div><div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3 }}>PARTS TOTAL</div><span style={{ fontSize: 13 }}>${selectedJob.partsTotal}</span></div>}
             </div>
 
             <div>
@@ -1370,7 +1381,7 @@ export function JobCardsView() {
                   dispatch({ type: 'SET_MODULE', module: 'repair-orders' });
                   setSelectedJob(null);
                 }}>🔧 Repair Order →</button>
-              <button className="mini-btn" style={{ background: 'rgba(156,39,176,0.1)', color: '#9c27b0', border: '1px solid #9c27b033' }}
+              {canManageInvoices && <button className="mini-btn" style={{ background: 'rgba(156,39,176,0.1)', color: '#9c27b0', border: '1px solid #9c27b033' }}
                 onClick={() => {
                   // Same omission as the Repair Order hand-off: the job card id
                   // was never passed, so an invoice raised here referenced
@@ -1382,7 +1393,7 @@ export function JobCardsView() {
                   } });
                   dispatch({ type: 'SET_MODULE', module: 'invoices' });
                   setSelectedJob(null);
-                }}>🧾 Invoice →</button>
+                }}>🧾 Invoice →</button>}
               <button className="mini-btn" style={{ color: 'var(--accent-2)' }} onClick={() => { handleClose(selectedJob); setSelectedJob(null); }}>Close Job</button>
               <button className="mini-btn" style={{ color: 'var(--danger)' }} onClick={() => { handleDelete(selectedJob.id); setSelectedJob(null); }}>Delete</button>
             </div>

@@ -12,6 +12,7 @@ import { useAppDispatch } from '@/lib/store';
 import { getShopId } from '@/lib/shopStore';
 import { authedFetch } from '@/lib/apiClient';
 import { useShop } from '@/lib/useShop';
+import { useMoneyAccess } from '@/lib/auth/useMoneyAccess';
 import { fetchMaintenanceSchedules, getDaysUntilDue, getDueStatus, type MaintenanceSchedule } from '@/services/maintenanceService';
 import { parseFreeTierLimitError, freeTierLimitMessage } from '@/lib/freeTierLimit';
 import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
@@ -30,6 +31,9 @@ export function CustomersView() {
   // The customer an intent intake is open for (see features/intake/IntakePanel.tsx).
   const [intakeFor, setIntakeFor] = useState<{ customer: Customer; context: 'customer' | 'existing' } | null>(null);
   const { currentShop } = useShop();
+  // Advisors do not see invoices (docs/ai/advisor-voice-plan.md, G6): not
+  // shown, and not fetched either.
+  const { canSeeInvoices } = useMoneyAccess();
   const [customers, setCustomers]         = useState<Customer[]>([]);
   const [showArchived, setShowArchived]   = useState(false);
   const [loading, setLoading]             = useState(true);
@@ -102,7 +106,9 @@ export function CustomersView() {
     try {
       const [{ data: vData }, { data: iData }, { data: rData }] = await Promise.all([
         supabase.from('vehicles').select('*').eq('customer_id', c.id),
-        supabase.from('invoices').select('number,status,date,subtotal,tax,discount,shop_supplies').eq('customer_id', c.id).order('created_at', { ascending: false }),
+        canSeeInvoices
+          ? supabase.from('invoices').select('number,status,date,subtotal,tax,discount,shop_supplies').eq('customer_id', c.id).order('created_at', { ascending: false })
+          : Promise.resolve({ data: [] as Invoice[] }),
         supabase.from('repair_orders').select('ro_number,status,opened_date,concern,vehicle').eq('customer_id', c.id).order('created_at', { ascending: false }),
       ]);
       setVehicles((vData ?? []).map((v: Record<string, string>) => ({
@@ -539,7 +545,7 @@ export function CustomersView() {
               </div>
 
               {/* Invoices */}
-              <div style={{ marginBottom: 24 }}>
+              {canSeeInvoices && <div style={{ marginBottom: 24 }}>
                 <div className="section-label">
                   Invoices {invoices.length > 0 && <span style={{ background: 'var(--accent)', color: '#fff', borderRadius: 10, padding: '1px 7px', fontSize: 10, marginLeft: 6 }}>{invoices.length}</span>}
                 </div>
@@ -558,7 +564,7 @@ export function CustomersView() {
                     </div>
                   ))
                 }
-              </div>
+              </div>}
 
               {/* Maintenance Schedules */}
               <div style={{ marginBottom: 24 }}>

@@ -31,6 +31,7 @@ import type { ModificationCandidate, ModelSeriesCandidate } from '@/lib/parts/ve
 import { VehicleVariantSelector } from './VehicleVariantSelector';
 import { VehicleOemReferences } from './VehicleOemReferences';
 import { VehicleModelSelector } from './VehicleModelSelector';
+import { canSeePartCost } from '@/lib/auth/capabilities';
 
 export interface ScoredResult extends NormalizedPartResult {
   recommendation: Recommendation;
@@ -264,9 +265,11 @@ export function PartsSearchModal({
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState('');
 
-  // Owners and managers see wholesale. Technicians follow the existing rule
-  // that hides costs from them, and the SERVER decided which they are.
-  const canSeeCost = role === 'owner' || role === 'manager' || role === 'admin';
+  // Owners and managers see wholesale. Advisors and technicians do not (owner
+  // decision 2026-12-12), and the SERVER has already removed every price from
+  // their results, so for them a part has no source price and they type the
+  // customer price. The role here only chooses the wording.
+  const canSeeCost = canSeePartCost(role);
 
   useEffect(() => {
     if (!open) return;
@@ -872,7 +875,7 @@ export function PartsSearchModal({
                 ['item', 'Item price'],
                 ['delivery', 'Delivery'],
                 ['fitment', 'Fitment'],
-              ] as [SortKey, string][]).map(([key, label]) => (
+              ] as [SortKey, string][]).filter(([key]) => canSeeCost || (key !== 'landed' && key !== 'item')).map(([key, label]) => (
                 <button
                   key={key}
                   onClick={() => setSort(key)}
@@ -1084,7 +1087,7 @@ export function PartsSearchModal({
           </div>
 
           {/* ── Price comparison, only where real data exists ─────────────── */}
-          {comparison.length > 1 && (
+          {canSeeCost && comparison.length > 1 && (
             <div style={{ marginTop: 16, overflowX: 'auto' }}>
               <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)', marginBottom: 6 }}>
                 {selected?.manufacturerPartNumber} — across providers
@@ -1129,7 +1132,7 @@ export function PartsSearchModal({
                 />
               </label>
 
-              <label style={{ fontSize: 11, color: 'var(--muted)', flex: '0 0 120px' }}>
+              {canSeeCost && <label style={{ fontSize: 11, color: 'var(--muted)', flex: '0 0 120px' }}>
                 Markup
                 <select
                   value={effectiveMarkupType}
@@ -1142,10 +1145,10 @@ export function PartsSearchModal({
                   <option value="fixed">Fixed amount</option>
                   <option value="manual">Set sell price</option>
                 </select>
-              </label>
+              </label>}
 
               <label style={{ fontSize: 11, color: 'var(--muted)', flex: '0 0 110px' }}>
-                {effectiveMarkupType === 'percentage' ? '%' : effectiveMarkupType === 'fixed' ? 'Amount' : 'Sell price'}
+                {!canSeeCost ? 'Customer price' : effectiveMarkupType === 'percentage' ? '%' : effectiveMarkupType === 'fixed' ? 'Amount' : 'Sell price'}
                 <input
                   type="number" inputMode="decimal" value={markupValue}
                   onChange={e => setMarkupValue(e.target.value)}
@@ -1192,9 +1195,11 @@ export function PartsSearchModal({
 
             {sellUnit === null && (
               <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
-                {hasSourcePrice
-                  ? 'Enter a markup to price this line. There is no shop default, so nothing is assumed.'
-                  : 'This source lists the part but not a price. Enter the sell price to add it.'}
+                {!canSeeCost
+                  ? 'Enter the customer price to add it.'
+                  : hasSourcePrice
+                    ? 'Enter a markup to price this line. There is no shop default, so nothing is assumed.'
+                    : 'This source lists the part but not a price. Enter the sell price to add it.'}
               </div>
             )}
           </div>
