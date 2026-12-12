@@ -35,6 +35,7 @@ import { fetchCustomers } from '@/services/customerService';
 import { supabase } from '@/lib/supabase';
 import { getShopId } from '@/lib/shopStore';
 import { usePlan } from '@/lib/usePlan';
+import { useMoneyAccess } from '@/lib/auth/useMoneyAccess';
 import { useFeatureFlag } from '@/components/featureFlags/FeatureFlagProvider';
 import { translateLineTexts } from '@/lib/ai/translateLine';
 import { needsWatermark } from '@/lib/planGate';
@@ -156,6 +157,10 @@ export function EstimatesView() {
   // Exchange rates keyed by base currency, e.g. ratesCache['THB']['USD'] = 0.028
   const ratesCache = useRef<Record<string, Record<string, number>>>({});
   const convertingToInvoice = useRef<Set<string>>(new Set());
+  // Advisors neither raise invoices nor see part cost or markup (owner
+  // decision 2026-12-12, docs/ai/advisor-voice-plan.md G2 and G10). They type
+  // the customer price; cost and markup already on a line are kept on save.
+  const { canManageInvoices, canSeePartCost: canSeeCost } = useMoneyAccess();
   const [ratesFetching, setRatesFetching] = useState(false);
   const [printLang, setPrintLang] = useState<'en' | 'lo' | 'both'>('both');
   const { status: planStatus } = usePlan();
@@ -299,6 +304,24 @@ export function EstimatesView() {
       ...f,
       lines: f.lines.map((l, idx) => idx !== i ? l : { ...l, [field]: value }),
     }));
+
+    // A customer price typed directly (the Unit price box, shown to roles that
+    // do not see cost). When the line already has a cost in the same currency,
+    // its markup is updated to match, so the next person to edit the cost does
+    // not silently overwrite the price that was agreed.
+    if (field === 'rate') {
+      const cost = parseFloat(line.cost);
+      const rate = parseFloat(value);
+      const sameCurrency = !line.currency || line.currency === form.currency;
+      if (sameCurrency && cost > 0 && Number.isFinite(rate)) {
+        const markup = String(+(((rate / cost) - 1) * 100).toFixed(2));
+        setForm(f => ({
+          ...f,
+          lines: f.lines.map((l, idx) => idx !== i ? l : { ...l, rate: value, markup }),
+        }));
+      }
+      return;
+    }
 
     if (field === 'cost' || field === 'markup' || field === 'currency') {
       const costRaw = field === 'cost' ? value : line.cost;
@@ -529,6 +552,7 @@ export function EstimatesView() {
   }
 
   async function handleConvertToInvoice(est: EstimateFull) {
+    if (!canManageInvoices) return;
     // Guard: already converted
     if (est.status === 'Converted') {
       setError(`${est.estimateNumber} has already been converted to an invoice.`);
@@ -980,7 +1004,7 @@ export function EstimatesView() {
                   </div>
                 </div>
                 <div className="est-line est-line-head">
-                  {['Description (EN)', 'ລາຍລະອຽດ (ລາວ)', 'Qty', 'Cost', 'Markup %', 'Currency', ratesFetching ? 'Line Total ⟳' : 'Line Total', ''].map((h, idx) => (
+                  {['Description (EN)', 'ລາຍລະອຽດ (ລາວ)', 'Qty', canSeeCost ? 'Cost' : 'Unit price', canSeeCost ? 'Markup %' : '', 'Currency', ratesFetching ? 'Line Total ⟳' : 'Line Total', ''].map((h, idx) => (
                     <div key={idx} style={{ fontSize: 11, fontWeight: 600, color: idx === 6 && ratesFetching ? '#d97706' : 'var(--muted)', padding: '0 4px', minWidth: 0 }}>{h}</div>
                   ))}
                 </div>
@@ -1020,6 +1044,7 @@ export function EstimatesView() {
                       <span className="est-cell-label">Qty</span>
                       <input aria-label="Qty" type="text" inputMode="decimal" value={line.qty} onChange={e => setLine(i, 'qty', e.target.value)} placeholder="1" />
                     </div>
+                    {canSeeCost ? (<>
                     <div className="est-cell">
                       <span className="est-cell-label">Cost</span>
                       <input aria-label="Cost" type="text" inputMode="decimal" value={line.cost} onChange={e => setLine(i, 'cost', e.target.value)} placeholder="Cost" />
@@ -1028,6 +1053,14 @@ export function EstimatesView() {
                       <span className="est-cell-label">Markup %</span>
                       <input aria-label="Markup %" type="text" inputMode="decimal" value={line.markup} onChange={e => setLine(i, 'markup', e.target.value)} placeholder="0" />
                     </div>
+                    </>) : (<>
+                    <div className="est-cell">
+                      <span className="est-cell-label">Unit price</span>
+                      <input aria-label="Unit price" type="text" inputMode="decimal" value={line.rate === '0' ? '' : line.rate} onChange={e => setLine(i, 'rate', e.target.value)} placeholder="0.00" />
+                    </div>
+                    {/* Keeps the grid's columns where they are for every role. */}
+                    <div className="est-cell" aria-hidden="true" />
+                    </>)}
                     <div className="est-cell">
                       <span className="est-cell-label">Currency</span>
                       <select aria-label="Line currency" value={line.currency} onChange={e => setLine(i, 'currency', e.target.value)}>
@@ -1210,7 +1243,7 @@ export function EstimatesView() {
               {selected.status !== 'Void' && selected.status !== 'Converted' && (
                 <button className="btn" style={{ background: 'rgba(97,97,97,0.1)', color: '#616161', border: '1px solid #61616144' }} onClick={() => handleVoid(selected)}>🚫 Void</button>
               )}
-              {(selected.status === 'Approved') && (() => {
+              {selected.status === 'Approved' && canManageInvoices && (() => {
                 const busy = convertingToInvoice.current.has(selected.id);
                 return (
                   <button

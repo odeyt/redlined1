@@ -241,3 +241,41 @@ export function capabilitiesFor(
 export function allows(capabilities: readonly string[], capability: string): boolean {
   return capabilities.includes(capability);
 }
+
+/**
+ * Whether a screen may LOAD or SHOW money data (invoices, payments).
+ *
+ * Stricter than `useCapabilities().can()`, on purpose. `can()` answers yes
+ * while permissions are still loading, which is right for a button the server
+ * will refuse anyway, and wrong for data: an advisor's browser would already
+ * have fetched the invoices by the time the answer arrived.
+ *
+ * So: a resolved list decides. Unresolved falls back to the role's defaults,
+ * so an owner on a slow network still sees their invoices. An unknown role
+ * (still loading, or not a member) sees nothing.
+ */
+export function knownAllows(
+  capabilities: readonly string[] | null | undefined,
+  role: string | null | undefined,
+  capability: string,
+): boolean {
+  if (capabilities) return capabilities.includes(capability);
+  if (!role || !SHOP_ROLES.includes(role as ShopRole)) return false;
+  return DEFAULT_CAPABILITIES[role as ShopRole].includes(capability);
+}
+
+/**
+ * Whether a role may see part cost, landed cost and markup on ESTIMATES and in
+ * parts search (which only estimates use).
+ *
+ * Owner and manager only. Owner decision 2026-12-12: advisors do not see part
+ * cost or markup on estimates, invoices or reports
+ * (docs/ai/advisor-voice-plan.md). Technicians were already excluded by the
+ * parts search modal; this is that same rule, in one place.
+ *
+ * NOT for Parts Quotations: advisors do see the prices there (owner,
+ * 2026-12-12).
+ */
+export function canSeePartCost(role: string | null | undefined): boolean {
+  return role === 'owner' || role === 'manager';
+}

@@ -126,7 +126,8 @@ export function sellPriceFor(
 export function buildEstimateLineFromPart(input: BuildLineInput): PartsSourcedLine {
   const { part, qty, markupType, markupValue } = input;
 
-  const landed = part.landedCost ?? part.itemPrice ?? 0;
+  const sourcePrice = part.landedCost ?? part.itemPrice;
+  const landed = sourcePrice ?? 0;
   const sellUnitPrice = sellPriceFor(landed, markupType, markupValue);
 
   // The part number goes in `note`, which is the field the estimate already
@@ -145,7 +146,9 @@ export function buildEstimateLineFromPart(input: BuildLineInput): PartsSourcedLi
     rate: sellUnitPrice,
     // `cost` and `markup` are the estimate's OWN existing fields, so a
     // marketplace line behaves identically to a hand-typed one in the form.
-    cost: landed,
+    // No source price (a catalogue, or a role that may not see cost) leaves
+    // cost blank rather than 0: 0 would read as "this part is free".
+    cost: sourcePrice ?? undefined,
     markup: markupType === 'percentage' ? markupValue : undefined,
     currency: input.currency,
     partsSource: {

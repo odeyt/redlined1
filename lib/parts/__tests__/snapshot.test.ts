@@ -57,6 +57,17 @@ describe('adding a marketplace part to an estimate', () => {
     expect(l.qty).toBe(1);
   });
 
+  it('leaves cost blank, not 0, when the source gave no price', () => {
+    // A catalogue row, or a result an advisor received with prices removed.
+    // 0 would read as "this part is free" to the next person editing the line.
+    const noPrice = buildEstimateLineFromPart({
+      part: { ...AKEBONO, itemPrice: undefined, shippingCost: undefined, landedCost: undefined },
+      qty: 1, markupType: 'manual', markupValue: 120, currency: 'USD',
+    });
+    expect(noPrice.cost).toBeUndefined();
+    expect(noPrice.rate).toBe(120);
+  });
+
   it('puts the part number where the estimate already prints it', () => {
     expect(line().note).toBe('ACT976');
   });

@@ -19,6 +19,7 @@ import { useShop } from '@/lib/useShop';
 import { getShopId } from '@/lib/shopStore';
 import { newDocumentCurrency } from '@/lib/d1Shops';
 import { useCapabilities } from '@/lib/auth/useCapabilities';
+import { useMoneyAccess } from '@/lib/auth/useMoneyAccess';
 import type { VehicleRecord } from '@/services/vehicleService';
 import { fetchCustomers, saveCustomer } from '@/services/customerService';
 import type { Customer } from '@/lib/types';
@@ -426,6 +427,9 @@ function VehicleDrawer({ vehicle, customers, allVehicles, technicians, thumbUrls
   const { shopId: drawerShopId } = useShop();
   const { can, canUseModule } = useCapabilities(drawerShopId);
   const canInvoice = can('invoices.manage') && canUseModule('invoices');
+  // Advisors do not see invoices (docs/ai/advisor-voice-plan.md, G7): the
+  // lifecycle neither fetches them nor shows the Invoice step.
+  const { canSeeInvoices } = useMoneyAccess();
 
   const [f, setF] = useState({ ...vehicle });
   const [saving, setSaving] = useState(false);
@@ -663,7 +667,7 @@ function VehicleDrawer({ vehicle, customers, allVehicles, technicians, thumbUrls
       fetchRepairOrders(),
       fetchPartsEstimates(),
       fetchEstimates(),
-      fetchInvoices(),
+      canSeeInvoices ? fetchInvoices() : Promise.resolve([] as InvoiceFull[]),
     ]).then(([jcs, ros, pqs, ests, invs]) => {
       setLifecycle({
         jobCards:       jcs.filter(j => match(j.vehicle)),
@@ -674,7 +678,7 @@ function VehicleDrawer({ vehicle, customers, allVehicles, technicians, thumbUrls
         loading: false,
       });
     }).catch(() => setLifecycle(l => ({ ...l, loading: false })));
-  }, [vehicle.id, vehicle.label]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vehicle.id, vehicle.label, canSeeInvoices]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function decodeVin(vin: string) {
     if (vin.length !== 17) return;
@@ -1204,7 +1208,7 @@ function VehicleDrawer({ vehicle, customers, allVehicles, technicians, thumbUrls
                 records: invoices.map(i => ({ id: i.id, number: i.invoiceNumber, status: i.status })),
                 onCreate: onCreateInvoice, createLabel: 'Create Invoice',
               },
-            ];
+            ].filter(step => step.key !== 'invoice' || canSeeInvoices);
 
             const statusColor2 = (s: string) => {
               if (['Paid', 'Approved', 'Complete', 'Completed', 'Closed'].includes(s)) return { bg: '#dcfce7', color: '#166534', dot: '#22c55e' };
