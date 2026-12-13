@@ -243,6 +243,9 @@ export function PartsSearchModal({
   const [providers, setProviders] = useState<ProviderHealth[]>([]);
   const [outcomes, setOutcomes] = useState<ProviderOutcome[]>([]);
   const [vehicleOem, setVehicleOem] = useState<VehicleOemState | null>(null);
+  // Why the vehicle-specific catalogue search failed, so a failed call is not
+  // read as "nothing fits this car".
+  const [vehicleOemError, setVehicleOemError] = useState('');
   const [error, setError] = useState('');
   const [role, setRole] = useState('');
   const [sort, setSort] = useState<SortKey>('recommended');
@@ -423,6 +426,7 @@ export function PartsSearchModal({
     setLoading(true);
     setState('loading');
     setError('');
+    setVehicleOemError('');
     try {
       const res = await fetch('/api/parts/search', {
         method: 'POST',
@@ -461,6 +465,7 @@ export function PartsSearchModal({
       // Belongs to the vehicle AND the term that produced it, so it is
       // replaced on every search rather than accumulated.
       setVehicleOem(json?.vehicleOem ?? null);
+      setVehicleOemError(typeof json?.vehicleOemError === 'string' ? json.vehicleOemError : '');
       setProviders(provs);
       setOutcomes(Array.isArray(json?.outcomes) ? json.outcomes : []);
       setRole(typeof json?.role === 'string' ? json.role : '');
@@ -709,6 +714,16 @@ export function PartsSearchModal({
             </div>
           ))}
 
+          {vehicleOemError && (
+            <div data-testid="vehicle-oem-error" style={{
+              background: 'rgba(245,158,11,0.08)', border: '1px solid #f59e0b',
+              color: '#b45309', borderRadius: 8, padding: '8px 12px',
+              fontSize: 12, marginBottom: 8,
+            }}>
+              Vehicle search: {vehicleOemError} You can still add the part manually.
+            </div>
+          )}
+
           {/* ── Vehicle variant ─────────────────────────────────────────────
               Shown INSTEAD of results while a choice is outstanding. Burying
               it under a result list would let a technician add parts against
@@ -855,7 +870,7 @@ export function PartsSearchModal({
                 for this vehicle — pick one below to search it.
               </div>
             )}
-            {state === 'empty' && !(vehicleOem?.groups.length ?? 0) && (
+            {state === 'empty' && !(vehicleOem?.groups.length ?? 0) && !vehicleOemError && (
               <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
                 No matching parts found. {MANUAL_FALLBACK}
               </div>
