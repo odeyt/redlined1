@@ -136,6 +136,18 @@ describe('searching several providers at once', () => {
     expect(JSON.stringify(res)).not.toContain('SECRETVALUE');
   });
 
+  it('says when the catalogue limit is used up, instead of "Unavailable."', async () => {
+    const { AutoPartsApiError } = await import('../providers/autopartsapi/types');
+    const limited: PartsProvider = {
+      ...fakeProvider('catalog', 'ok'),
+      async searchParts() { throw new AutoPartsApiError('rate_limited', 429, '/articles/oem?key=SECRET'); },
+    };
+    registryMock.getEnabledProviders.mockReturnValue([limited]);
+    const res = await searchAllProviders({ ...INPUT, oemNumber: '04465-0K340' });
+    expect(res.outcomes[0].message).toMatch(/call limit/);
+    expect(JSON.stringify(res)).not.toContain('SECRET');
+  });
+
   it('drops a malformed result a provider returned', async () => {
     const bad = [
       result({ title: '' }),

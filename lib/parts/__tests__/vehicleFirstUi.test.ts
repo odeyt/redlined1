@@ -113,6 +113,9 @@ describe('the route only scopes a search it is entitled to scope', () => {
   it('never lets a vehicle-first failure break the search', () => {
     expect(ROUTE).toContain('parts_vehicle_first_search_failed');
     const block = ROUTE.slice(ROUTE.indexOf('searchOemNumbersForVehicle({'));
-    expect(block.slice(0, 1400)).toMatch(/\} catch \{/);
+    // Caught, and reported rather than rethrown (2026-12-13): the error is
+    // kept so the screen can say why, but the search still returns.
+    expect(block.slice(0, 1400)).toMatch(/\} catch (\(err\) )?\{/);
+    expect(block.slice(0, 1400)).not.toMatch(/throw err/);
   });
 });

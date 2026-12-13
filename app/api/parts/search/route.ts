@@ -14,6 +14,7 @@ import { loadCanonicalVehicle } from '@/lib/parts/vehicleResolution/loadVehicle'
 import { readableShopIds } from '@/lib/shops/mirrorScope';
 import { canSeePartCost } from '@/lib/auth/capabilities';
 import { stripPartCost } from '@/lib/parts/costVisibility';
+import { catalogueFailureKind, describeCatalogueFailure } from '@/lib/parts/providers/autopartsapi/failure';
 
 /**
  * POST /api/parts/search — the only way the browser reaches a provider.
@@ -314,10 +315,13 @@ export async function POST(req: NextRequest) {
           confirmedByTechnician: alreadyConfirmed,
         };
         }
-      } catch {
-        // Silent by design. The parts list is still worth returning, and the
-        // fitment fields already default to unverified.
-        logger.warn('parts_vehicle_resolution_failed', { shopId: input.shopId });
+      } catch (err) {
+        // Non-fatal by design. The parts list is still worth returning, and the
+        // fitment fields already default to unverified. The kind is logged so
+        // a used-up limit or a rejected key can be told apart in the logs.
+        logger.warn('parts_vehicle_resolution_failed', {
+          shopId: input.shopId, kind: catalogueFailureKind(err) ?? 'other',
+        });
       }
     }
 
@@ -329,6 +333,12 @@ export async function POST(req: NextRequest) {
      * results, never the search.
      */
     let vehicleOem: unknown;
+    /**
+     * Why the vehicle search failed, when it did. Shown on screen: swallowing
+     * it made a failed catalogue call read as "No matching parts found"
+     * (found live, 2026-12-13).
+     */
+    let vehicleOemError: string | undefined;
 
     if (resolvedProviderVehicleId) {
       try {
@@ -350,8 +360,12 @@ export async function POST(req: NextRequest) {
           groups: vf.groups,
           totalOemNumbers: vf.totalOemNumbers,
         } : undefined;
-      } catch {
-        logger.warn('parts_vehicle_first_search_failed', { shopId: input.shopId });
+      } catch (err) {
+        logger.warn('parts_vehicle_first_search_failed', {
+          shopId: input.shopId, kind: catalogueFailureKind(err) ?? 'other',
+        });
+        vehicleOemError = describeCatalogueFailure(err)
+          ?? 'The vehicle-specific catalogue search failed. Try again later.';
       }
     }
 
@@ -375,6 +389,7 @@ export async function POST(req: NextRequest) {
       role: auth.role,
       vehicleResolution,
       vehicleOem,
+      vehicleOemError,
     });
   } catch (err) {
     // Reaching here means the orchestrator itself failed, not a provider —

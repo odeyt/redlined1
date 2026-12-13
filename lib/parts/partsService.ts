@@ -16,6 +16,7 @@ import 'server-only';
 import { logger } from '@/lib/logger';
 import { getEnabledProviders, getAllProviderHealth } from './providerRegistry';
 import { cacheKey, readCache, writeCache } from './cache';
+import { describeCatalogueFailure } from './providers/autopartsapi/failure';
 import type {
   NormalizedPartResult, PartsSearchInput, PartsSearchResponse, ProviderOutcome,
   FitmentStatus,
@@ -25,6 +26,10 @@ const VALID_FITMENT: FitmentStatus[] = ['verified', 'likely', 'unverified', 'inc
 
 /** A provider error, reduced to something safe to show a technician. */
 function describeFailure(err: unknown): string {
+  // The catalogue's errors carry a kind; without this they all read
+  // "Unavailable.", including a used-up monthly limit.
+  const catalogue = describeCatalogueFailure(err);
+  if (catalogue) return catalogue;
   const msg = err instanceof Error ? err.message : String(err ?? '');
   if (msg === 'RATE_LIMITED') return 'Rate limited — try again shortly.';
   if (msg === 'UNAUTHORIZED') return 'The provider rejected our credentials.';
