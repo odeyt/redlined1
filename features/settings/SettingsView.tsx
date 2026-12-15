@@ -18,6 +18,7 @@ import { useShop } from '@/lib/useShop';
 import { FeatureFlagsPanel } from './FeatureFlagsPanel';
 import { TrialTipsPanel } from './TrialTipsPanel';
 import { AppointmentRemindersPanel } from './AppointmentRemindersPanel';
+import { ReviewRequestsPanel } from './ReviewRequestsPanel';
 import { WhatsAppBusinessPanel } from './WhatsAppBusinessPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { AiUsagePanel } from './AiUsagePanel';
@@ -376,6 +377,7 @@ export function SettingsView() {
       {/* ── EMAIL PREFERENCES (trial tips) ── */}
       <TrialTipsPanel />
       {(role === 'owner' || role === 'manager') && <AppointmentRemindersPanel />}
+      {(role === 'owner' || role === 'manager') && <ReviewRequestsPanel />}
 
       {/* ── CHANGE PASSWORD ── */}
       <Panel title="Change Password" hint="Update your login password — required after your first sign-in with a temporary password">

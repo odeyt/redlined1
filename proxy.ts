@@ -72,6 +72,21 @@ const PORTAL_API = '/api/portal/estimate-action';
 const APPOINTMENT_PAGE = /^\/appointment\/[^/]+\/?$/;
 const APPOINTMENT_API = '/api/appointment-response';
 
+/**
+ * Review requests, signed out. Exact paths only: a prefix would open every
+ * future route under these folders. The unsubscribe link authenticates
+ * itself with its token. The cron route authenticates with CRON_SECRET.
+ */
+const REVIEW_REQUEST_EXACT_PATHS = new Set([
+  '/api/review-requests/unsubscribe',
+  '/api/cron/review-requests',
+]);
+
+export function isReviewRequestPublicPath(pathname: string): boolean {
+  const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  return REVIEW_REQUEST_EXACT_PATHS.has(path);
+}
+
 export function isCustomerPortalPath(pathname: string): boolean {
   return PORTAL_PAGE.test(pathname) || pathname === PORTAL_API
     || APPOINTMENT_PAGE.test(pathname) || pathname === APPOINTMENT_API;
@@ -94,6 +109,9 @@ export async function proxy(request: NextRequest) {
   // before any session handling so a staff cookie is neither required nor
   // refreshed here.
   if (isCustomerPortalPath(request.nextUrl.pathname)) {
+    return withPortalHeaders(NextResponse.next());
+  }
+  if (isReviewRequestPublicPath(request.nextUrl.pathname)) {
     return withPortalHeaders(NextResponse.next());
   }
 
