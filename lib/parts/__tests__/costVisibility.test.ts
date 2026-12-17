@@ -1,7 +1,8 @@
 /**
- * Owner decision 2026-12-12: advisors never see part cost or markup. A parts
- * search result's prices are all source prices, so for them a result keeps
- * what the part is and loses every figure and link that says what it costs.
+ * For a role that may not see part cost (technicians; and the advisor voice
+ * assistant, which never says cost: owner decision 2026-12-18), a parts search
+ * result keeps what the part is and loses every figure and link that says
+ * what it costs. A search result's prices are all source prices.
  */
 import { stripPartCost, PART_COST_FIELDS } from '../costVisibility';
 import type { NormalizedPartResult } from '../types';

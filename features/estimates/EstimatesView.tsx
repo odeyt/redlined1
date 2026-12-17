@@ -157,9 +157,9 @@ export function EstimatesView() {
   // Exchange rates keyed by base currency, e.g. ratesCache['THB']['USD'] = 0.028
   const ratesCache = useRef<Record<string, Record<string, number>>>({});
   const convertingToInvoice = useRef<Set<string>>(new Set());
-  // Advisors neither raise invoices nor see part cost or markup (owner
-  // decision 2026-12-12, docs/ai/advisor-voice-plan.md G2 and G10). They type
-  // the customer price; cost and markup already on a line are kept on save.
+  // Advisors do not raise invoices (docs/ai/advisor-voice-plan.md G2). They do
+  // see part cost and markup (owner decision 2026-12-18). A role that may not
+  // see cost types the customer price; cost and markup on a line are kept.
   const { canManageInvoices, canSeePartCost: canSeeCost } = useMoneyAccess();
   const [ratesFetching, setRatesFetching] = useState(false);
   const [printLang, setPrintLang] = useState<'en' | 'lo' | 'both'>('both');

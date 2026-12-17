@@ -3,8 +3,9 @@
  *
  * Every price a parts provider returns is a SOURCE price: what the shop would
  * pay. A search result carries no customer price at all. So for a role that
- * may not see cost (owner decision 2026-12-12: advisors never; technicians
- * never), a result keeps what the part IS and loses what it COSTS.
+ * may not see cost (technicians; and the advisor voice assistant, which never
+ * says cost, owner decision 2026-12-18), a result keeps what the part IS and
+ * loses what it COSTS.
  *
  * Stripped on the server, before the response leaves it. Hiding a figure in
  * the browser still sends it, and anyone can read a network response.

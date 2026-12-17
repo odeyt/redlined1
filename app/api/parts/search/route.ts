@@ -29,7 +29,7 @@ import { catalogueFailureKind, describeCatalogueFailure } from '@/lib/parts/prov
  * of the shop being searched on behalf of is verified against `shop_users`,
  * matching the pattern the feature-flags and AI routes already use. Source
  * cost is wholesale pricing, so who may see it is a real question. A role that
- * may not see cost (advisors and technicians; owner decision 2026-12-12) gets
+ * may not see cost (technicians; advisors see it, owner decision 2026-12-18) gets
  * results with every price and listing link removed HERE, not hidden in the
  * browser. The role is also returned so the UI can explain why.
  *

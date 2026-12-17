@@ -268,8 +268,8 @@ export function PartsSearchModal({
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState('');
 
-  // Owners and managers see wholesale. Advisors and technicians do not (owner
-  // decision 2026-12-12), and the SERVER has already removed every price from
+  // Owners, managers and advisors see wholesale (owner decision 2026-12-18).
+  // Technicians do not, and the SERVER has already removed every price from
   // their results, so for them a part has no source price and they type the
   // customer price. The role here only chooses the wording.
   const canSeeCost = canSeePartCost(role);
