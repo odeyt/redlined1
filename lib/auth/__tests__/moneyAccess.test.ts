@@ -29,14 +29,15 @@ describe('knownAllows', () => {
   });
 });
 
-describe('canSeePartCost (owner decision 2026-12-12)', () => {
-  it('lets owners and managers see cost and markup', () => {
+describe('canSeePartCost (owner decision 2026-12-18)', () => {
+  it('lets owners, managers and advisors see cost and markup', () => {
     expect(canSeePartCost('owner')).toBe(true);
     expect(canSeePartCost('manager')).toBe(true);
+    expect(canSeePartCost('advisor')).toBe(true);
   });
 
-  it('never lets advisors, technicians or an unknown role see them', () => {
-    for (const role of ['advisor', 'technician', '', null, undefined, 'admin']) {
+  it('never lets technicians or an unknown role see them', () => {
+    for (const role of ['technician', '', null, undefined, 'admin']) {
       expect(canSeePartCost(role)).toBe(false);
     }
   });

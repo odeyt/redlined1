@@ -14,7 +14,8 @@ open questions in section 9.
 | Date | Decision | Where it applies |
 |---|---|---|
 | 2026-12-12 | **Hide part cost and markup from advisors.** Voice never says, shows or stores them: not in spoken or written replies, not on confirmation cards, not in parts search results. Advisors may still give a customer price for an estimate line. | Section 5A. |
-| 2026-12-12 | **Where the cost rule applies.** Hidden from advisors on **estimates, invoices and reports** only. Advisors **do see prices on Parts Quotations.** | Section 5A, Q2, Q17. The screens were changed to match on branch `claude/advisor-money-gaps`. |
+| 2026-12-12 | **Where the cost rule applies.** Hidden from advisors on **estimates, invoices and reports** only. Advisors **do see prices on Parts Quotations.** | Section 5A, Q2, Q17. The screens were changed to match on branch `claude/advisor-money-gaps`. **Reversed for the screens on 2026-12-18 (next row).** |
+| 2026-12-18 | **Advisors see part cost and markup on the screens again.** The estimate editor, parts search and "draft from history" show them to advisors as they do to owners and managers (`canSeePartCost` allows `advisor`). **Voice is unchanged:** it never says, shows or stores cost or markup, so voice strips cost by its own rule in `lib/ai/voice/filters.ts`, never by `canSeePartCost`. Invoices, payments, receivables, Close the Day, payroll and reports stay hidden from advisors. Technicians still never see cost. | Section 5A, Q17, G9–G10. Branch `claude/advisor-show-cost`. |
 
 ## 1. What is being asked for
 
@@ -88,9 +89,11 @@ widen them, and most should be closed before voice ships (Phase 1).
 | G10 | Estimate editor | Line **cost and markup** columns are shown to anyone who can edit estimates, advisors included. Lines made from a quotation or a search carry cost as the customer price until markup is added. | `EstimatesView.tsx` L52, L303–320 |
 | G11 | Parts Quotations screen | ~~Supplier unit price~~ — **not a gap**: the owner wants advisors to see quotation prices (2026-12-12). Deposits there are Q3. | `features/parts/PartsEstimatesView.tsx` |
 
-G9 and G10 are about cost and markup on estimates, which the owner has decided
-advisors do not get (2026-12-12). Section 5A covers how voice strips them; the
-screens were fixed on branch `claude/advisor-money-gaps` (Q17).
+G9 and G10 are about cost and markup on estimates. The screens hid them from
+advisors on branch `claude/advisor-money-gaps` (2026-12-12); on 2026-12-18 the
+owner chose to show them to advisors on the screens again, so G9 and G10 are
+no longer gaps for the screens. Technicians still get prices stripped on the
+server. Voice still strips them for everyone (section 5A).
 | G12 | Menus while loading | `AppShell` shows any module while permissions load; `ADVISOR_BLOCKED` does not list `receivables`, `cash-day`, `expenses`, `pay`, `payroll`. A tile or saved state pointing there can render it in that window. `ReceivablesView` and `CashDayView` have no role check of their own. | `components/AppShell.tsx` L317, `lib/useShop.ts` L44 |
 
 Already safe: dashboard money widgets are role-limited in
@@ -203,7 +206,9 @@ sending, converting, status changes or deletes. A test asserts the list.
 
 ## 5A. Cost and markup: where they reach an advisor today, and how voice strips them
 
-Owner decision, 2026-12-12: advisors do not get part cost or markup. Voice
+Owner decisions: 2026-12-12, advisors do not get part cost or markup; on
+2026-12-18 that was narrowed to **voice only**: advisors see cost on the
+screens again, but voice still never says, shows or stores it. Voice
 removes them **on the server, before the LLM sees anything**. So cost never
 reaches the LLM vendor, never appears in a reply or on a card, and is never
 saved in a voice record. Stripping in the browser is not enough. The filters
@@ -222,13 +227,14 @@ says a supplier price aloud, it is in that transcript, which is kept for audit
 (Q12), but never in a record, a card field or a reply. Phase 1 can mask such
 numbers in stored transcripts if the owner wants.
 
-**The existing screens** now match: on branch `claude/advisor-money-gaps`
-advisors no longer see cost or markup in the estimate editor or in parts search
-(which only estimates use), and they type the customer price directly. Parts
-Quotations are unchanged and keep showing prices (Q17). One knock-on
-effect: the parts search "add to estimate" step today starts from landed cost.
-For advisors it would need to ask for the customer price instead, without
-showing cost. That needs a small design of its own.
+**The existing screens** show cost and markup to advisors again (owner,
+2026-12-18). Branch `claude/advisor-money-gaps` had hidden them; branch
+`claude/advisor-show-cost` lets `canSeePartCost` allow `advisor`. So an advisor
+using the estimate editor sees exactly what voice withholds. That is
+deliberate: the voice rule is about what is spoken, sent to the LLM vendor and
+stored in voice records, not about what the advisor may know. Because of this,
+**voice must not decide by `canSeePartCost`**: its filters apply to every role.
+Parts Quotations are unchanged and keep showing prices (Q17).
 
 ## 6. Write rules (same as Hermes)
 
@@ -290,7 +296,7 @@ not in "open work" until staff open its repair order. Voice should match staff
 |---|---|---|---|
 | `voice.use` — Use the voice assistant | nobody | grant to `advisor` in `capability_overrides` | So a shop can switch voice per role without code. |
 | `parts_quotations.manage` — Create parts quotations | owner, manager | grant to `advisor` if Q2 = yes | Advisors hold only `parts.read`; `parts.manage` would also open inventory and orders. |
-| `parts.cost.read` — See part cost and markup | owner, manager | **never advisor** (owner decision 2026-12-12) | Today hardcoded in `PartsSearchModal` (`canSeeCost`). One name for screens and voice. Voice strips cost whatever the setting, as a second line. |
+| `parts.cost.read` — See part cost and markup | owner, manager, advisor | advisor **added back** (owner decision 2026-12-18; it was "never advisor" on 2026-12-12). Never technician | Today `canSeePartCost` in `lib/auth/capabilities.ts`. For the screens only: voice strips cost for every role and does not read this. |
 
 The `capabilityDefaultsMatchModules` and `capabilityDefaultsMatchSql` tests
 must be updated with them, and `has_capability` in SQL if any RLS uses them.
@@ -325,7 +331,7 @@ That is more than the current $20 cap, which translation shares (Q11).
 | G7 | Do not fetch invoices or show the invoice step without `invoices.read` | `features/vehicles/VehiclesView.tsx` |
 | G8 | Skip invoice and payment queries for non-financial roles | `features/dashboard/shared/useOperationalStats.ts` |
 | G9 | Strip cost fields **on the server** unless `parts.cost.read`; gate the comparison table | `app/api/parts/search/route.ts`, `features/estimates/PartsSearchModal.tsx` |
-| G9–G10 | Hide cost and markup from advisors on estimates and parts search (done on `claude/advisor-money-gaps`); Parts Quotations keep prices; deposits per Q3 | `EstimatesView.tsx`, `PartsSearchModal.tsx`, `app/api/parts/search/route.ts` |
+| G9–G10 | ~~Hide cost and markup from advisors on estimates and parts search~~ (done on `claude/advisor-money-gaps`, then reversed for the screens on 2026-12-18 on `claude/advisor-show-cost`: advisors see cost again, technicians do not, voice strips it for everyone); Parts Quotations keep prices; deposits per Q3 | `EstimatesView.tsx`, `PartsSearchModal.tsx`, `app/api/parts/search/route.ts` |
 | G12 | Add money modules to `ADVISOR_BLOCKED`; role checks inside Receivables and Cash Day; one source for advisor screens | `lib/useShop.ts`, `services/shopSettingsService.ts`, `features/money/*` |
 | G1 | RLS on `invoices` / `payments` with `has_capability` (per Q6). Owner runs it; rollback included; tested signed in as each role | `supabase/migrations/<date>_invoice_payment_capability_rls.sql` + rollback |
 
@@ -411,7 +417,9 @@ delete test records). Then production, Location 2 shop row on. Runbook:
 16. **Spoken replies.** Text replies only for v1? *Proposed:* yes; no
     text-to-speech.
 17. ~~Hide cost on the existing screens too?~~ **Decided 2026-12-12: yes on
-    estimates, invoices and reports; no on Parts Quotations.** Original
+    estimates, invoices and reports; no on Parts Quotations. Changed
+    2026-12-18: no, advisors see cost and markup on the screens again; only
+    voice hides them. Invoices and reports stay hidden from advisors.** Original
     question: Separate from voice. Today
     advisors see cost and markup in the estimate editor, landed cost in the
     parts search comparison table, and supplier prices on Parts Quotations if

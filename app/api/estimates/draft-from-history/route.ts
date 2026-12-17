@@ -84,8 +84,8 @@ export async function POST(req: NextRequest) {
       { vehicle: vehicle || jobVehicle, workText, excludeId: str(body.excludeId, 100) || null },
       (data ?? []) as PastEstimate[],
     );
-    // Past cost and markup stay with the roles that may see them (owner
-    // decision 2026-12-12). The suggested customer price is kept.
+    // Past cost and markup stay with the roles that may see them: owner,
+    // manager, advisor (canSeePartCost). The suggested customer price is kept.
     const lines = canSeePartCost(membership.role)
       ? result.lines
       : result.lines.map(l => ({ ...l, cost: null, markup: null }));
