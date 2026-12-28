@@ -1,0 +1,42 @@
+# RedlineD1
+
+> RedlineD1 (also written Redlined1) is browser-based shop management software for independent auto repair shops and mobile mechanics. It keeps job cards, digital vehicle inspections, estimates, invoices, payments and vehicle history in one workflow. It is built and used inside an operating two-location repair business. Site: https://www.redlined1.com
+
+Every statement below comes from the public pages linked here. If something is not listed (for example a native app, an uptime guarantee or customer counts), the site does not currently claim it.
+
+## What it is
+
+- A responsive, installable web app (PWA) that works on phones, tablets and computers, including iOS and Android. Native App Store apps are described as roadmap, not available.
+- Offline-ready functionality is marked beta on the mobile mechanic page.
+- Workflow: intake and job card, digital inspection, estimate, repair order, invoice, payment, vehicle history.
+- Digital vehicle inspections: checklist items rated Pass, Attention, Fail or N/A, with per-item photos and technician notes, a customer share link, online customer approval or decline of each recommended repair, and one-click creation of an estimate from findings.
+- Mobile mechanics: no physical shop is required; jobs, inspections, estimates and invoices can be handled from a phone, tablet or laptop. Payments can be recorded (for example cash) in the app. Card pay links are listed as roadmap.
+- Data import: parts and inventory import via CSV or Excel is available today. Full-shop migration support is described as expanding.
+- Customers can export their data and cancel at any time.
+
+## Pricing (USD, as published at https://www.redlined1.com/pricing)
+
+- New accounts get 7 days of full access with no credit card, then keep the Free plan (core tools, no expiry, up to 10 jobs).
+- Solo: $24 per month. 1 technician seat, unlimited jobs. Aimed at independent and mobile mechanics.
+- Starter: $49 per month. Up to 3 technician seats.
+- Professional: $99 per month. Up to 8 technician seats, adds AI repair intelligence and analytics.
+- Business: $179 per month. Unlimited technician seats, multi-location dashboard.
+- Enterprise: custom, contact sales.
+- Annual billing is offered; the site says it saves about 17% versus monthly.
+
+## Key pages
+
+- [Pricing](https://www.redlined1.com/pricing): plans and limits
+- [Features](https://www.redlined1.com/features): the connected repair workflow
+- [Digital vehicle inspection software](https://www.redlined1.com/digital-vehicle-inspection-software): how inspections work and what to test in a trial
+- [Mobile mechanic software](https://www.redlined1.com/mobile-mechanic-software): jobs, estimates and invoices from a phone
+- [Help and manual](https://www.redlined1.com/help): step-by-step guides for intake, inspections, estimates, repair orders, invoices and payments
+- [Shop owner demo](https://www.redlined1.com/shop-owner-demo): one board showing which vehicles need approval, wait for parts, and who is on each job
+- [Shop workflow audit](https://www.redlined1.com/shop-audit): a workflow consultation (not a guaranteed-revenue offer)
+- [Contact sales](https://www.redlined1.com/contact-sales): plans, data migration or questions; email admin@redlined1.com
+
+## Policies
+
+- [Privacy](https://www.redlined1.com/privacy)
+- [Terms](https://www.redlined1.com/terms)
+- [Refund policy](https://www.redlined1.com/refund-policy)

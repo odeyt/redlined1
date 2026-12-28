@@ -28,6 +28,7 @@ import { FinalCTA } from '@/components/marketing/FinalCTA';
 import { MarketingFooter } from '@/components/marketing/MarketingFooter';
 import { colors } from '@/components/marketing/theme';
 import { MarketingStructuredData } from '@/components/marketing/MarketingStructuredData';
+import { FaqJsonLd, SoftwareApplicationJsonLd } from '@/components/marketing/ProductStructuredData';
 
 /**
  * /landing-preview is the signed-out homepage. proxy.ts rewrites "/" to this
@@ -47,6 +48,8 @@ export default function LandingPreviewPage() {
           marketing page to someone trying to set their password. */}
       <AuthHashRedirect />
       <MarketingStructuredData />
+      <SoftwareApplicationJsonLd withOffers />
+      <FaqJsonLd />
       <a href="#main-content" className="rd1-skip-link">
         Skip to main content
       </a>

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { RedlineD1Logo } from '@/components/brand/RedlineD1Logo';
 import { MarketingStructuredData } from './MarketingStructuredData';
+import { FaqJsonLd, SoftwareApplicationJsonLd } from './ProductStructuredData';
 import { SearchCta } from './SearchCta';
 import './search-landing.css';
 
@@ -19,6 +20,8 @@ export function SearchLanding({ content }: { content: SearchLandingContent }) {
   return (
     <div className="rd1-search">
       <MarketingStructuredData />
+      <SoftwareApplicationJsonLd />
+      <FaqJsonLd items={content.questions.map(item => ({ q: item.question, a: item.answer }))} />
       <a className="rd1-search-skip" href="#main">Skip to content</a>
       <header className="rd1-search-wrap rd1-search-nav">
         <Link href="/" aria-label="RedlineD1 home"><RedlineD1Logo height={32} background="light" /></Link>
