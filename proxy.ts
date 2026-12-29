@@ -77,6 +77,70 @@ export function isCustomerPortalPath(pathname: string): boolean {
     || APPOINTMENT_PAGE.test(pathname) || pathname === APPOINTMENT_API;
 }
 
+/**
+ * Signed-out page requests for paths that are not on PUBLIC_PATHS.
+ *
+ * This used to be `redirect to /login` for EVERY such path, including paths
+ * that are not pages at all. Google followed the 307, saw a 200 noindex sign-in
+ * screen, and assigned /login as the canonical for former content URLs (URL
+ * Inspection, 2026-12-07: /login -> googleCanonical
+ * https://www.redlined1.com/auto-repair-estimate-software). That is a soft
+ * 404 and it hides the real status of every dead URL.
+ *
+ * Now:
+ *  - Areas that really are private keep the redirect to /login.
+ *  - URLs that used to be public marketing pages and were intentionally
+ *    removed answer 410 Gone.
+ *  - Anything else falls through to Next.js, which renders its 404 page.
+ *
+ * The 404 case returns the untouched `fallthrough` response so Next.js renders it.
+ */
+const GATED_PAGE_PREFIXES = ['/admin', '/auth', '/inspection', '/status', '/portal', '/qa'];
+
+/**
+ * Former public URLs seen in Search Console (see ABSENT_SEARCH_CONSOLE_PATHS in
+ * lib/seo/__tests__/publicPages.test.ts). OWNER DECISION: if you plan to
+ * rebuild /resources/repair-order-template or /tools/labor-rate-calculator
+ * (they had impressions), delete them from this list so they 404 instead of
+ * 410, which is easier to reverse.
+ */
+const GONE_PATHS = [
+  '/auto-repair-invoicing-software',
+  '/auto-repair-estimate-software',
+  '/repair-order-software',
+  '/multi-location-auto-repair-software',
+  '/resources/digital-vehicle-inspection-checklist',
+  '/resources/repair-order-template',
+  '/tools/labor-rate-calculator',
+];
+
+function matchesPath(pathname: string, base: string): boolean {
+  const trimmed = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return trimmed === base || trimmed.startsWith(`${base}/`);
+}
+
+export function isGatedPagePath(pathname: string): boolean {
+  return GATED_PAGE_PREFIXES.some(prefix => matchesPath(pathname, prefix));
+}
+
+export function isGonePath(pathname: string): boolean {
+  return GONE_PATHS.some(path => matchesPath(pathname, path));
+}
+
+function signedOutPageResponse(request: NextRequest, fallthrough: NextResponse): NextResponse {
+  const { pathname } = request.nextUrl;
+  if (isGatedPagePath(pathname)) {
+    return NextResponse.redirect(new URL('/login', request.url));
+  }
+  if (isGonePath(pathname)) {
+    return new NextResponse('Gone', {
+      status: 410,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex' },
+    });
+  }
+  return fallthrough;
+}
+
 /** Token-bearing, per-customer responses: never cached, never leaked onward. */
 function withPortalHeaders(res: NextResponse): NextResponse {
   res.headers.set('Cache-Control', 'private, no-store');
@@ -129,7 +193,7 @@ export async function proxy(request: NextRequest) {
       if (isApiRoute) {
         return apiJson(503, 'Service unavailable', 'The server is not fully configured. Please try again shortly.');
       }
-      return NextResponse.redirect(new URL('/login', request.url));
+      return signedOutPageResponse(request, response);
     }
     return response;
   }
@@ -171,7 +235,7 @@ export async function proxy(request: NextRequest) {
     if (isApiRoute) {
       return apiJson(401, 'Unauthorized', 'Your session has expired. Reload the page and sign in again.');
     }
-    return NextResponse.redirect(new URL('/login', request.url));
+    return signedOutPageResponse(request, response);
   }
 
   if (session && request.nextUrl.pathname === '/login') {
@@ -194,9 +258,10 @@ export const config = {
    *                    codebase has been inert
    *   /robots.txt      crawlers received a redirect to a login page
    *   /sitemap.xml     the same
+   *   /llms.txt        the same; public/llms.txt is the file AI crawlers read
    *
    * These are public by nature: the manifest and worker are fetched by the
    * browser before any session exists, and neither carries tenant data.
    */
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|robots.txt|sitemap.xml|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|woff2?|ttf|otf)).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|robots.txt|sitemap.xml|llms.txt|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|woff2?|ttf|otf)).*)'],
 };
